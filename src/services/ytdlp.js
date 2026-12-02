@@ -49,7 +49,44 @@ function buildError(message, details) {
   return error;
 }
 
-function runYtDlp(args) {
+/**
+ * O yt-dlp regrava o arquivo passado em --cookies ao terminar, e quando o
+ * site recusa a sessao ele apaga os cookies de login. Para o cookies.txt
+ * original nao se estragar sozinho, cada execucao recebe uma copia temporaria.
+ *
+ * @param {string[]} args
+ * @returns {{args: string[], cleanup: () => void}}
+ */
+function withCookiesCopy(args) {
+  const index = args.indexOf("--cookies");
+
+  if (index === -1 || !args[index + 1]) {
+    return { args, cleanup: () => {} };
+  }
+
+  const copyPath = path.resolve(TEMP_DIR, getRandomName("txt"));
+
+  try {
+    fs.mkdirSync(TEMP_DIR, { recursive: true });
+    fs.copyFileSync(args[index + 1], copyPath);
+    fs.chmodSync(copyPath, 0o600);
+  } catch (error) {
+    errorLog(`Não consegui copiar o arquivo de cookies: ${error.message}`);
+    return { args, cleanup: () => {} };
+  }
+
+  const copiedArgs = [...args];
+  copiedArgs[index + 1] = copyPath;
+
+  return {
+    args: copiedArgs,
+    cleanup: () => fs.rm(copyPath, { force: true }, () => {}),
+  };
+}
+
+function runYtDlp(rawArgs) {
+  const { args, cleanup } = withCookiesCopy(rawArgs);
+
   return new Promise((resolve, reject) => {
     execFile(
       "yt-dlp",
@@ -60,6 +97,8 @@ function runYtDlp(args) {
         windowsHide: true,
       },
       (error, stdout, stderr) => {
+        cleanup();
+
         if (error) {
           const details = (stderr || error.message || "").trim();
 
