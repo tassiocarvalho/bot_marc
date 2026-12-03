@@ -322,9 +322,6 @@ export async function downloadFromYouTube({ url, type }) {
         "--audio-quality",
         "5",
         "--embed-metadata",
-        "--embed-thumbnail",
-        "--convert-thumbnails",
-        "jpg",
         "--max-filesize",
         AUDIO_MAX_FILESIZE,
       ]
