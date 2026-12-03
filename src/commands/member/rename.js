@@ -12,7 +12,8 @@ import { getRandomName, removeFileIfExists } from "../../utils/index.js";
 
 /**
  * /rename em áudio, vídeo ou documento de áudio/vídeo: o texto todo vira o
- * nome do arquivo (sem "/", ao contrário da figurinha).
+ * nome do arquivo (sem "/", ao contrário da figurinha) e volta como
+ * documento "Nome.mp3", o único jeito de o nome aparecer no WhatsApp.
  */
 async function renameAudioOrVideo({
   media,
@@ -45,7 +46,9 @@ async function renameAudioOrVideo({
       filePath,
       name,
       mimetype: media.mimetype.split(";")[0].trim(),
-      isVoice: media.isVoice,
+      // Só documento leva nome no WhatsApp: áudio e vídeo comuns aparecem
+      // como "AUD-xxxx"/"VID-xxxx" para quem recebe, seja qual for o nome.
+      asDocument: true,
     });
 
     await sendSuccessReact();

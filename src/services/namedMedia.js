@@ -127,14 +127,46 @@ async function writeTitleTag(filePath, title, extension, onlyAudio) {
   }
 }
 
+/** Miniatura JPEG pequena do vídeo, para a prévia do documento. */
+async function videoThumbnail(filePath) {
+  try {
+    const jpeg = await run("ffmpeg", [
+      "-nostdin",
+      "-loglevel",
+      "error",
+      "-ss",
+      "1",
+      "-i",
+      filePath,
+      "-frames:v",
+      "1",
+      "-vf",
+      "scale=320:-2",
+      "-q:v",
+      "5",
+      "-f",
+      "image2",
+      "-c:v",
+      "mjpeg",
+      "pipe:1",
+    ]);
+
+    return jpeg.length ? jpeg : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Envia áudio ou vídeo do jeito normal, tocando dentro do WhatsApp, com o
- * nome à mostra.
+ * Envia áudio ou vídeo com o nome escolhido.
  *
- * Mensagem de áudio do WhatsApp não tem campo de nome de arquivo (quem
- * recebe vê/salva "AUD-xxxx"), então o nome vai:
- * - no áudio: nas tags (título), que aparecem no app de música ao salvar;
- * - no vídeo: na legenda.
+ * Mensagem de áudio/vídeo do WhatsApp não tem campo de nome de arquivo
+ * (nem no proto mais novo): o "AUD-2026...-WA0001" que aparece no balão é
+ * o celular de quem recebe que inventa. O único tipo de mensagem que leva
+ * nome é o documento (`fileName`). Por isso:
+ * - normal: toca no chat; o nome vai nas tags do áudio e na legenda do vídeo;
+ * - `asDocument`: sai como documento "Nome.mp3"/"Nome.mp4" (usado pelo
+ *   /rename, que existe justamente para dar nome ao arquivo).
  *
  * @param {object} params
  * @param {object} params.socket
@@ -145,6 +177,7 @@ async function writeTitleTag(filePath, title, extension, onlyAudio) {
  * @param {string} params.mimetype
  * @param {string} [params.caption] legenda do vídeo (padrão: o nome)
  * @param {boolean} [params.isVoice] manda como áudio de voz
+ * @param {boolean} [params.asDocument] manda como documento com nome
  * @param {string} [params.fallbackName] usado se `name` ficar vazio
  */
 export async function sendNamedMedia({
@@ -156,6 +189,7 @@ export async function sendNamedMedia({
   mimetype,
   caption = "",
   isVoice = false,
+  asDocument = false,
   fallbackName = "arquivo",
 }) {
   const isVideo = mimetype.startsWith("video/");
@@ -170,7 +204,12 @@ export async function sendNamedMedia({
   // viram mp3.
   let sourcePath = filePath;
 
-  if (!isVideo && !isVoice && !PLAYABLE_AUDIO_EXTENSIONS.has(extension)) {
+  if (
+    !asDocument &&
+    !isVideo &&
+    !isVoice &&
+    !PLAYABLE_AUDIO_EXTENSIONS.has(extension)
+  ) {
     sourcePath = path.resolve(TEMP_DIR, getRandomName("mp3"));
     await run("ffmpeg", [
       "-nostdin",
@@ -194,6 +233,21 @@ export async function sendNamedMedia({
 
   try {
     const media = fs.readFileSync(taggedPath);
+
+    if (asDocument) {
+      const jpegThumbnail = isVideo ? await videoThumbnail(taggedPath) : null;
+
+      return await socket.sendMessage(
+        remoteJid,
+        {
+          document: media,
+          mimetype,
+          fileName: `${title}.${extension}`,
+          ...(jpegThumbnail ? { jpegThumbnail } : {}),
+        },
+        quoted,
+      );
+    }
 
     if (isVideo) {
       return await socket.sendMessage(
