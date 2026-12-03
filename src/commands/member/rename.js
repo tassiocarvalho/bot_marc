@@ -1,15 +1,71 @@
 import fs from "node:fs";
 import { PREFIX } from "../../config.js";
 import { DangerError, InvalidParameterError } from "../../errors/index.js";
+import {
+  downloadFoundMedia,
+  findAudioOrVideo,
+  sanitizeFileName,
+  sendNamedMedia,
+} from "../../services/namedMedia.js";
 import { recreateSquareSticker } from "../../services/sticker.js";
-import { getRandomName } from "../../utils/index.js";
+import { getRandomName, removeFileIfExists } from "../../utils/index.js";
+
+/**
+ * /rename em áudio, vídeo ou documento de áudio/vídeo: o texto todo vira o
+ * nome do arquivo (sem "/", ao contrário da figurinha).
+ */
+async function renameAudioOrVideo({
+  media,
+  fullArgs,
+  socket,
+  remoteJid,
+  webMessage,
+  sendWaitReact,
+  sendSuccessReact,
+}) {
+  const name = sanitizeFileName(fullArgs);
+
+  if (!name) {
+    throw new InvalidParameterError(
+      `Você precisa dizer o novo nome! Ex.: ${PREFIX}rename Minha música`,
+    );
+  }
+
+  await sendWaitReact();
+
+  let filePath = null;
+
+  try {
+    filePath = await downloadFoundMedia(media);
+
+    await sendNamedMedia({
+      socket,
+      remoteJid,
+      webMessage,
+      filePath,
+      name,
+      // Áudio de voz é ogg/opus; o resto mantém o tipo original.
+      mimetype: media.mimetype.split(";")[0].trim(),
+    });
+
+    await sendSuccessReact();
+  } catch (error) {
+    throw new Error(`Erro ao renomear o arquivo: ${error.message}`);
+  } finally {
+    removeFileIfExists(filePath);
+  }
+}
 
 export default {
   name: "rename",
-  description: "Adiciona novos meta-dados à figurinha.",
+  description:
+    "Renomeia figurinha (pacote / autor) ou música/vídeo (novo nome).",
   commands: ["rename", "renomear", "rn"],
-  usage: `${PREFIX}rename pacote / autor (responda a uma figurinha)`,
+  usage: `${PREFIX}rename pacote / autor (figurinha) ou ${PREFIX}rename novo nome (áudio/vídeo)`,
   handle: async ({
+    socket,
+    remoteJid,
+    fullArgs,
     isSticker,
     downloadSticker,
     webMessage,
@@ -19,8 +75,22 @@ export default {
     args,
   }) => {
     if (!isSticker) {
+      const media = findAudioOrVideo(webMessage);
+
+      if (media) {
+        return renameAudioOrVideo({
+          media,
+          fullArgs,
+          socket,
+          remoteJid,
+          webMessage,
+          sendWaitReact,
+          sendSuccessReact,
+        });
+      }
+
       throw new InvalidParameterError(
-        "Você precisa responder a uma figurinha!"
+        "Responda a uma figurinha (pacote / autor) ou a um áudio/vídeo (novo nome)!"
       );
     }
 

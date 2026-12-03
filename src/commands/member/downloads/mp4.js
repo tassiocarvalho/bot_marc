@@ -9,6 +9,7 @@ import {
 } from "../../../config.js";
 import { InvalidParameterError, WarningError } from "../../../errors/index.js";
 import { withDownloadQueue } from "../../../services/download-queue.js";
+import { sendNamedMedia } from "../../../services/namedMedia.js";
 import {
   downloadFromYouTube,
   findOnYouTube,
@@ -36,7 +37,9 @@ export default {
    * @param {CommandHandleProps} props
    */
   handle: withDownloadQueue("mp4", async ({
-    sendVideoFromFile,
+    socket,
+    remoteJid,
+    webMessage,
     fullArgs,
     sendWaitReact,
     sendSuccessReact,
@@ -71,14 +74,20 @@ export default {
 
       await sendSuccessReact();
 
-      await sendVideoFromFile(
+      await sendNamedMedia({
+        socket,
+        remoteJid,
+        webMessage,
         filePath,
-        `*Título*: ${data.title}
+        name: data.title,
+        mimetype: "video/mp4",
+        fallbackName: "video",
+        caption: `*Título*: ${data.title}
 
 *Canal*: ${data.channel}
 *Duração*: ${formatSecondsToMinutesAndSeconds(data.durationInSeconds)}
 *Link*: ${data.url}`,
-      );
+      });
     } catch (error) {
       await sendErrorReply(error.message);
     } finally {

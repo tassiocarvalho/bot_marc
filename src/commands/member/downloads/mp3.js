@@ -9,6 +9,7 @@ import {
 } from "../../../config.js";
 import { InvalidParameterError, WarningError } from "../../../errors/index.js";
 import { withDownloadQueue } from "../../../services/download-queue.js";
+import { sendNamedMedia } from "../../../services/namedMedia.js";
 import {
   downloadFromYouTube,
   findOnYouTube,
@@ -36,7 +37,9 @@ export default {
    * @param {CommandHandleProps} props
    */
   handle: withDownloadQueue("mp3", async ({
-    sendAudioFromFile,
+    socket,
+    remoteJid,
+    webMessage,
     sendImageFromURL,
     sendReply,
     fullArgs,
@@ -85,7 +88,17 @@ export default {
         await sendReply(caption);
       }
 
-      await sendAudioFromFile(filePath);
+      // Como documento para aparecer e salvar com o nome da música, e não
+      // como "AUD-xxxx". O nome pode ser trocado depois com /rename.
+      await sendNamedMedia({
+        socket,
+        remoteJid,
+        webMessage,
+        filePath,
+        name: data.title,
+        mimetype: "audio/mpeg",
+        fallbackName: "musica",
+      });
     } catch (error) {
       await sendErrorReply(error.message);
     } finally {
