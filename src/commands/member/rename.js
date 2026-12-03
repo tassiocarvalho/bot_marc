@@ -44,8 +44,8 @@ async function renameAudioOrVideo({
       webMessage,
       filePath,
       name,
-      // Áudio de voz é ogg/opus; o resto mantém o tipo original.
       mimetype: media.mimetype.split(";")[0].trim(),
+      isVoice: media.isVoice,
     });
 
     await sendSuccessReact();

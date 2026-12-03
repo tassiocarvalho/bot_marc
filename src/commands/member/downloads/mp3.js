@@ -88,14 +88,15 @@ export default {
         await sendReply(caption);
       }
 
-      // Como documento para aparecer e salvar com o nome da música, e não
-      // como "AUD-xxxx". O nome pode ser trocado depois com /rename.
+      // Áudio normal (toca no chat) com o nome da música e a capa num
+      // cartão em cima do player. O nome pode ser trocado com /rename.
       await sendNamedMedia({
         socket,
         remoteJid,
         webMessage,
         filePath,
         name: data.title,
+        body: data.channel,
         mimetype: "audio/mpeg",
         fallbackName: "musica",
       });

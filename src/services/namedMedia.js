@@ -1,9 +1,6 @@
 /**
- * Envia áudio e vídeo como documento com nome de verdade.
- *
- * Mensagem de áudio/vídeo comum do WhatsApp não tem campo de nome: quem
- * recebe vê e salva "AUD-2026...-WA0001". Como documento o arquivo aparece
- * e é salvo como "Billie Jean.mp3".
+ * Envia áudio e vídeo normais (tocando no chat) com o nome à mostra, e
+ * acha/baixa áudio e vídeo para o /rename.
  *
  * @author bot_marc
  */
@@ -36,6 +33,8 @@ const EXTENSION_BY_MIMETYPE = {
   "video/3gpp": "3gp",
   "video/x-matroska": "mkv",
 };
+
+const PLAYABLE_AUDIO_EXTENSIONS = new Set(["mp3", "m4a", "aac", "ogg", "opus"]);
 
 // Formatos em que dá para gravar o título sem recodificar.
 const TAGGABLE_EXTENSIONS = new Set(["mp3", "m4a", "mp4", "mov"]);
@@ -126,21 +125,24 @@ async function writeTitleTag(filePath, title, extension) {
   }
 }
 
-/** Miniatura JPEG pequena do vídeo para a prévia do documento. */
-async function videoThumbnail(filePath) {
+/**
+ * Capa do áudio para o cartão: a imagem embutida no mp3 (o /play grava a
+ * capa do YouTube) reduzida para JPEG pequeno. Sem capa, devolve null.
+ */
+async function audioCover(filePath) {
   try {
     const jpeg = await run("ffmpeg", [
       "-nostdin",
       "-loglevel",
       "error",
-      "-ss",
-      "1",
       "-i",
       filePath,
+      "-map",
+      "0:v:0",
       "-frames:v",
       "1",
       "-vf",
-      "scale=320:-2",
+      "scale=300:-2",
       "-q:v",
       "5",
       "-f",
@@ -157,16 +159,25 @@ async function videoThumbnail(filePath) {
 }
 
 /**
- * Envia o arquivo como documento com o nome escolhido.
+ * Envia áudio ou vídeo do jeito normal, tocando dentro do WhatsApp, com o
+ * nome à mostra.
+ *
+ * Mensagem de áudio do WhatsApp não tem campo de nome de arquivo (quem
+ * recebe vê/salva "AUD-xxxx"), então o nome vai:
+ * - no áudio: num cartão em cima do player (título + capa) e nas tags do
+ *   mp3, que aparecem no app de música ao salvar;
+ * - no vídeo: na legenda.
  *
  * @param {object} params
  * @param {object} params.socket
  * @param {string} params.remoteJid
  * @param {object} params.webMessage mensagem citada na resposta
  * @param {string} params.filePath
- * @param {string} params.name nome sem extensão (será limpo aqui)
+ * @param {string} params.name nome (será limpo aqui)
  * @param {string} params.mimetype
- * @param {string} [params.caption]
+ * @param {string} [params.body] linha de baixo do cartão do áudio (ex.: canal)
+ * @param {string} [params.caption] legenda do vídeo (padrão: o nome)
+ * @param {boolean} [params.isVoice] manda como áudio de voz
  * @param {string} [params.fallbackName] usado se `name` ficar vazio
  */
 export async function sendNamedMedia({
@@ -176,35 +187,84 @@ export async function sendNamedMedia({
   filePath,
   name,
   mimetype,
+  body = "",
   caption = "",
+  isVoice = false,
   fallbackName = "arquivo",
 }) {
   const isVideo = mimetype.startsWith("video/");
-  const extension =
+  let extension =
     extensionFromMimetype(mimetype, null) ||
     path.extname(filePath).slice(1) ||
     (isVideo ? "mp4" : "mp3");
-  const baseName = sanitizeFileName(name) || fallbackName;
+  const title = sanitizeFileName(name) || fallbackName;
+  const quoted = { quoted: JSON.parse(JSON.stringify(webMessage)) };
 
-  const taggedPath = await writeTitleTag(filePath, baseName, extension);
+  // O player do WhatsApp só toca mp3, m4a/aac e ogg/opus; wav, flac etc.
+  // viram mp3.
+  let sourcePath = filePath;
+
+  if (!isVideo && !isVoice && !PLAYABLE_AUDIO_EXTENSIONS.has(extension)) {
+    sourcePath = path.resolve(TEMP_DIR, getRandomName("mp3"));
+    await run("ffmpeg", [
+      "-nostdin",
+      "-y",
+      "-loglevel",
+      "error",
+      "-i",
+      filePath,
+      "-vn",
+      "-c:a",
+      "libmp3lame",
+      "-b:a",
+      "192k",
+      sourcePath,
+    ]);
+    mimetype = "audio/mpeg";
+    extension = "mp3";
+  }
+
+  const taggedPath = await writeTitleTag(sourcePath, title, extension);
 
   try {
-    const jpegThumbnail = isVideo ? await videoThumbnail(taggedPath) : null;
+    const media = fs.readFileSync(taggedPath);
+
+    if (isVideo) {
+      return await socket.sendMessage(
+        remoteJid,
+        { video: media, mimetype, caption: caption || `🎬 ${title}` },
+        quoted,
+      );
+    }
+
+    const thumbnail = await audioCover(taggedPath);
 
     return await socket.sendMessage(
       remoteJid,
       {
-        document: fs.readFileSync(taggedPath),
-        mimetype,
-        fileName: `${baseName}.${extension}`,
-        ...(caption ? { caption } : {}),
-        ...(jpegThumbnail ? { jpegThumbnail } : {}),
+        audio: media,
+        mimetype: isVoice ? "audio/ogg; codecs=opus" : mimetype,
+        ptt: isVoice,
+        contextInfo: {
+          externalAdReply: {
+            title: `🎵 ${title}`,
+            body: body || "",
+            mediaType: 1,
+            showAdAttribution: false,
+            renderLargerThumbnail: false,
+            ...(thumbnail ? { thumbnail } : {}),
+          },
+        },
       },
-      { quoted: JSON.parse(JSON.stringify(webMessage)) },
+      quoted,
     );
   } finally {
-    if (taggedPath !== filePath) {
+    if (taggedPath !== sourcePath) {
       removeFileIfExists(taggedPath);
+    }
+
+    if (sourcePath !== filePath) {
+      removeFileIfExists(sourcePath);
     }
   }
 }
