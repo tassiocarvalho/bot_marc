@@ -93,7 +93,7 @@ export function extensionFromMimetype(mimetype, fallback) {
  * Grava o título nas tags do arquivo (sem recodificar). Se não der, devolve
  * o arquivo original.
  */
-async function writeTitleTag(filePath, title, extension) {
+async function writeTitleTag(filePath, title, extension, onlyAudio) {
   if (!title || !TAGGABLE_EXTENSIONS.has(extension)) {
     return filePath;
   }
@@ -108,8 +108,10 @@ async function writeTitleTag(filePath, title, extension) {
       "error",
       "-i",
       filePath,
+      // No áudio vai só o som: capa embutida (faixa de imagem) pode deixar
+      // o áudio sem aparecer no WhatsApp.
       "-map",
-      "0",
+      onlyAudio ? "0:a" : "0",
       "-c",
       "copy",
       ...(extension === "mp3" ? ["-id3v2_version", "3"] : []),
@@ -126,46 +128,12 @@ async function writeTitleTag(filePath, title, extension) {
 }
 
 /**
- * Capa do áudio para o cartão: a imagem embutida no mp3 (o /play grava a
- * capa do YouTube) reduzida para JPEG pequeno. Sem capa, devolve null.
- */
-async function audioCover(filePath) {
-  try {
-    const jpeg = await run("ffmpeg", [
-      "-nostdin",
-      "-loglevel",
-      "error",
-      "-i",
-      filePath,
-      "-map",
-      "0:v:0",
-      "-frames:v",
-      "1",
-      "-vf",
-      "scale=300:-2",
-      "-q:v",
-      "5",
-      "-f",
-      "image2",
-      "-c:v",
-      "mjpeg",
-      "pipe:1",
-    ]);
-
-    return jpeg.length ? jpeg : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Envia áudio ou vídeo do jeito normal, tocando dentro do WhatsApp, com o
  * nome à mostra.
  *
  * Mensagem de áudio do WhatsApp não tem campo de nome de arquivo (quem
  * recebe vê/salva "AUD-xxxx"), então o nome vai:
- * - no áudio: num cartão em cima do player (título + capa) e nas tags do
- *   mp3, que aparecem no app de música ao salvar;
+ * - no áudio: nas tags (título), que aparecem no app de música ao salvar;
  * - no vídeo: na legenda.
  *
  * @param {object} params
@@ -175,7 +143,6 @@ async function audioCover(filePath) {
  * @param {string} params.filePath
  * @param {string} params.name nome (será limpo aqui)
  * @param {string} params.mimetype
- * @param {string} [params.body] linha de baixo do cartão do áudio (ex.: canal)
  * @param {string} [params.caption] legenda do vídeo (padrão: o nome)
  * @param {boolean} [params.isVoice] manda como áudio de voz
  * @param {string} [params.fallbackName] usado se `name` ficar vazio
@@ -187,7 +154,6 @@ export async function sendNamedMedia({
   filePath,
   name,
   mimetype,
-  body = "",
   caption = "",
   isVoice = false,
   fallbackName = "arquivo",
@@ -224,7 +190,7 @@ export async function sendNamedMedia({
     extension = "mp3";
   }
 
-  const taggedPath = await writeTitleTag(sourcePath, title, extension);
+  const taggedPath = await writeTitleTag(sourcePath, title, extension, !isVideo);
 
   try {
     const media = fs.readFileSync(taggedPath);
@@ -237,24 +203,12 @@ export async function sendNamedMedia({
       );
     }
 
-    const thumbnail = await audioCover(taggedPath);
-
     return await socket.sendMessage(
       remoteJid,
       {
         audio: media,
         mimetype: isVoice ? "audio/ogg; codecs=opus" : mimetype,
         ptt: isVoice,
-        contextInfo: {
-          externalAdReply: {
-            title: `🎵 ${title}`,
-            body: body || "",
-            mediaType: 1,
-            showAdAttribution: false,
-            renderLargerThumbnail: false,
-            ...(thumbnail ? { thumbnail } : {}),
-          },
-        },
       },
       quoted,
     );
