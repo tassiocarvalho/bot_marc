@@ -125,6 +125,7 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}pet 🐾
 ▢ • ${prefix}petista 🚩
 ▢ • ${prefix}ppt ✊✋✌️
+▢ • ${prefix}rankgay 🏳️‍🌈
 ▢ • ${prefix}socar
 ▢ • ${prefix}velha ❌⭕
 ▢
