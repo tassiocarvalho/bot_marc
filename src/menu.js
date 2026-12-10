@@ -100,7 +100,10 @@ export function menuMessage(groupJid) {
 ▢
 ▢ • ${prefix}insta (link do reels)
 ▢ • ${prefix}play (sua música aqui)
+▢ • ${prefix}tiktok (link do vídeo)
+▢ • ${prefix}tiktok-audio (link do vídeo)
 ▢ • ${prefix}video (seu vídeo aqui)
+▢ • ${prefix}x (link do post)
 ▢
 ╰━━─「🎶」─━━
 

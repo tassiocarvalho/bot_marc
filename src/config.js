@@ -69,6 +69,11 @@ export const YTDLP_PROXY = process.env.YTDLP_PROXY || "";
 // login. Aceita a variavel de ambiente INSTAGRAM_COOKIES_FILE.
 export const INSTAGRAM_COOKIES_FILE = process.env.INSTAGRAM_COOKIES_FILE || "";
 
+// Mesmo esquema para o /x (posts sensíveis ou de conta protegida pedem
+// login) e para o /tiktok. Vazios = usa o YTDLP_COOKIES_FILE, se houver.
+export const X_COOKIES_FILE = process.env.X_COOKIES_FILE || "";
+export const TIKTOK_COOKIES_FILE = process.env.TIKTOK_COOKIES_FILE || "";
+
 // Plataforma de API's
 export const SPIDER_API_BASE_URL = "https://api.spiderx.com.br/api";
 

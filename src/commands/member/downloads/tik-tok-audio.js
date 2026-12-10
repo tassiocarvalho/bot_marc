@@ -1,12 +1,23 @@
+/**
+ * Baixa só o som de um vídeo do TikTok com o yt-dlp, de graça, sem API
+ * paga.
+ *
+ * @author bot_marc
+ */
 import { PREFIX } from "../../../config.js";
 import { InvalidParameterError, WarningError } from "../../../errors/index.js";
-import { download } from "../../../services/spider-x-api.js";
-import { errorLog } from "../../../utils/logger.js";
+import { withDownloadQueue } from "../../../services/download-queue.js";
+import {
+  downloadTikTokAudio,
+  parseTikTokUrl,
+} from "../../../services/ytdlp.js";
+import { removeFileIfExists } from "../../../utils/index.js";
 
 export default {
   name: "tik-tok-audio",
-  description: "Faço o download de áudios de vídeos do TikTok",
+  description: "Baixo o áudio de vídeos do TikTok",
   commands: [
+    "tiktok-audio",
     "tik-tok-audio",
     "tik-tok-mp3",
     "tik-audio",
@@ -14,41 +25,47 @@ export default {
     "ttk-audio",
     "ttk-mp3",
   ],
-  usage: `${PREFIX}tik-tok-audio https://www.tiktok.com/@topicoquiz/video/7384803418855984389`,
+  usage: `${PREFIX}tiktok-audio https://www.tiktok.com/@usuario/video/7384803418855984389`,
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({
-    sendAudioFromURL,
+  handle: withDownloadQueue("tiktok-audio", async ({
+    sendAudioFromFile,
     fullArgs,
     sendWaitReact,
     sendSuccessReact,
     sendErrorReply,
   }) => {
     if (!fullArgs.length) {
-      throw new InvalidParameterError("Você precisa enviar uma URL do TikTok!");
+      throw new InvalidParameterError(
+        "Você precisa enviar o link de um vídeo do TikTok!",
+      );
+    }
+
+    const url = parseTikTokUrl(fullArgs);
+
+    if (!url) {
+      throw new WarningError("Esse link não é do TikTok!");
     }
 
     await sendWaitReact();
 
-    if (!fullArgs.includes("tiktok")) {
-      throw new WarningError("O link não é do TikTok!");
-    }
+    let filePath = null;
 
     try {
-      const data = await download("tik-tok-audio", fullArgs);
-
-      if (!data) {
-        await sendErrorReply("Nenhum resultado encontrado!");
-        return;
-      }
+      filePath = await downloadTikTokAudio(url);
 
       await sendSuccessReact();
 
-      await sendAudioFromURL(data.download_link);
+      await sendAudioFromFile(filePath);
     } catch (error) {
-      errorLog(JSON.stringify(error, null, 2));
+      if (error instanceof WarningError) {
+        throw error;
+      }
+
       await sendErrorReply(error.message);
+    } finally {
+      removeFileIfExists(filePath);
     }
-  },
+  }),
 };
