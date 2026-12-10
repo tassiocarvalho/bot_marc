@@ -8,6 +8,7 @@
  */
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import {
   INSTAGRAM_COOKIES_FILE,
@@ -15,6 +16,7 @@ import {
   TIKTOK_COOKIES_FILE,
   X_COOKIES_FILE,
   YTDLP_COOKIES_FILE,
+  YTDLP_FALLBACK_PROXY,
   YTDLP_PROXY,
 } from "../config.js";
 import { WarningError } from "../errors/index.js";
@@ -86,7 +88,135 @@ function withCookiesCopy(args) {
   };
 }
 
-function runYtDlp(rawArgs) {
+// ---------------------------------------------------------------------------
+// Escudo anti-bloqueio
+//
+// YouTube, Instagram, X e TikTok desconfiam de IPs da AWS. Quando um download
+// e bloqueado, o bot repete pela rota reserva (o proxy do Cloudflare WARP,
+// que sai com IP da Cloudflare) e lembra disso: pelas proximas horas ja vai
+// direto pela reserva, sem perder tempo levando bloqueio. Passado esse tempo,
+// volta a tentar o caminho direto, que e mais rapido.
+// ---------------------------------------------------------------------------
+
+const BLOCK_PATTERN =
+  /confirm you.{0,4}re not a bot|Sign in to confirm|\b429\b|Too Many Requests|rate.?limit|IP address is blocked|blocked from accessing|not available (?:in|from) your (?:country|location|region)|login required|requested content is not available|\b403\b.*Forbidden/i;
+const PROXY_FAILURE_PATTERN =
+  /proxy|socks|Connection refused|ECONNREFUSED|Unable to connect|Network is unreachable/i;
+
+const FALLBACK_STICKY_MS = 6 * 60 * 60 * 1000;
+const PROXY_CHECK_TTL_MS = 60 * 1000;
+const PROXY_CHECK_TIMEOUT_MS = 1500;
+
+let preferFallbackUntil = 0;
+let proxyCheck = { at: 0, alive: false };
+
+function fallbackProxyAddress() {
+  if (!YTDLP_FALLBACK_PROXY || YTDLP_FALLBACK_PROXY === "off") {
+    return null;
+  }
+
+  try {
+    const url = new URL(YTDLP_FALLBACK_PROXY);
+    const port = Number(url.port) || (url.protocol.startsWith("socks") ? 1080 : 80);
+
+    return { host: url.hostname, port };
+  } catch {
+    errorLog(`YTDLP_FALLBACK_PROXY inválido: ${YTDLP_FALLBACK_PROXY}`);
+    return null;
+  }
+}
+
+/** A rota reserva só vale se a porta do proxy estiver aberta (WARP ligado). */
+function isFallbackProxyAlive() {
+  const address = fallbackProxyAddress();
+
+  if (!address) {
+    return Promise.resolve(false);
+  }
+
+  if (Date.now() - proxyCheck.at < PROXY_CHECK_TTL_MS) {
+    return Promise.resolve(proxyCheck.alive);
+  }
+
+  return new Promise((resolve) => {
+    const done = (alive) => {
+      socket.destroy();
+      proxyCheck = { at: Date.now(), alive };
+      resolve(alive);
+    };
+
+    const socket = net.connect(address);
+    socket.setTimeout(PROXY_CHECK_TIMEOUT_MS);
+    socket.once("connect", () => done(true));
+    socket.once("timeout", () => done(false));
+    socket.once("error", () => done(false));
+  });
+}
+
+const isBlocked = (error) => BLOCK_PATTERN.test(error?.details || "");
+
+// Erros em que trocar de rota não ajuda: yt-dlp ausente ou download que
+// estourou o tempo (repetir só faria o usuário esperar o dobro).
+const isFinalError = (error) =>
+  /não está instalado|demorou demais/.test(error?.message || "");
+
+/**
+ * Roda o yt-dlp escolhendo a rota: direta ou pela reserva (WARP).
+ * Quem já passa --proxy (YTDLP_PROXY configurado) não é mexido.
+ */
+async function runYtDlp(args) {
+  const canReroute = !args.includes("--proxy") && (await isFallbackProxyAlive());
+
+  if (!canReroute) {
+    return execYtDlp(args);
+  }
+
+  const viaFallback = ["--proxy", YTDLP_FALLBACK_PROXY, ...args];
+
+  if (Date.now() < preferFallbackUntil) {
+    try {
+      return await execYtDlp(viaFallback);
+    } catch (error) {
+      if (isFinalError(error)) {
+        throw error;
+      }
+
+      if (!isBlocked(error) && !PROXY_FAILURE_PATTERN.test(error.details || "")) {
+        throw error;
+      }
+
+      errorLog("Rota reserva falhou, tentando o caminho direto.");
+      preferFallbackUntil = 0;
+
+      return execYtDlp(args);
+    }
+  }
+
+  try {
+    return await execYtDlp(args);
+  } catch (error) {
+    if (isFinalError(error) || !isBlocked(error)) {
+      throw error;
+    }
+
+    errorLog("Bloqueio no IP do servidor, repetindo pela rota reserva (WARP).");
+
+    try {
+      const output = await execYtDlp(viaFallback);
+      preferFallbackUntil = Date.now() + FALLBACK_STICKY_MS;
+      return output;
+    } catch (fallbackError) {
+      if (PROXY_FAILURE_PATTERN.test(fallbackError.details || "")) {
+        proxyCheck = { at: 0, alive: false };
+        throw error;
+      }
+
+      throw fallbackError;
+    }
+  }
+}
+
+function execYtDlp(rawArgs) {
   const { args, cleanup } = withCookiesCopy(rawArgs);
 
   return new Promise((resolve, reject) => {
@@ -126,7 +256,7 @@ function runYtDlp(rawArgs) {
           if (details.includes("confirm you") && details.includes("bot")) {
             reject(
               buildError(
-                "O YouTube bloqueou este servidor. Configure YTDLP_COOKIES_FILE ou YTDLP_PROXY no config.js.",
+                "O YouTube bloqueou o servidor do bot. Tente de novo daqui a pouco.",
                 details,
               ),
             );

@@ -63,6 +63,13 @@ export const YTDLP_COOKIES_FILE = process.env.YTDLP_COOKIES_FILE || "";
 // Deixe vazio para nao usar proxy. Aceita a variavel de ambiente YTDLP_PROXY.
 export const YTDLP_PROXY = process.env.YTDLP_PROXY || "";
 
+// Rota reserva do yt-dlp para quando o site bloqueia o IP da AWS. O padrao e
+// o proxy local do Cloudflare WARP (scripts/setup-anti-bloqueio.sh instala).
+// O bot so usa se a porta estiver aberta, entao sem WARP nada muda.
+// Use "off" para desligar. Aceita a variavel de ambiente YTDLP_FALLBACK_PROXY.
+export const YTDLP_FALLBACK_PROXY =
+  process.env.YTDLP_FALLBACK_PROXY ?? "socks5://127.0.0.1:40000";
+
 // cookies.txt de uma conta do Instagram (de preferencia uma conta secundaria)
 // para o /insta. O Instagram costuma pedir login quando o acesso vem de
 // servidor (EC2). Vazio = usa o YTDLP_COOKIES_FILE, se houver, ou tenta sem
