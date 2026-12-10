@@ -675,6 +675,27 @@ async function convertForWhatsApp(inputPath, outputPath) {
 }
 
 /**
+ * Devolve um mp4 que o WhatsApp toca: o próprio arquivo, se já estiver bom,
+ * ou uma cópia convertida para H.264/AAC (e apaga o original).
+ */
+async function ensureWhatsAppVideo(downloadedPath, convertedPath) {
+  if (await isWhatsAppFriendly(downloadedPath)) {
+    return downloadedPath;
+  }
+
+  try {
+    await convertForWhatsApp(downloadedPath, convertedPath);
+  } catch {
+    fs.rmSync(convertedPath, { force: true });
+    throw new Error("Baixei o vídeo, mas não consegui converter para o WhatsApp.");
+  } finally {
+    fs.rmSync(downloadedPath, { force: true });
+  }
+
+  return convertedPath;
+}
+
+/**
  * Baixa o vídeo de um post (Instagram, X, TikTok) em mp4 na pasta
  * temporária, já num formato que o WhatsApp toca. Em carrossel/thread com
  * vários vídeos, pega o primeiro.
@@ -683,7 +704,7 @@ async function convertForWhatsApp(inputPath, outputPath) {
  * @param {string} url link já validado pelo parse* do site
  * @returns {Promise<string>} caminho do mp4
  */
-async function downloadSocialVideo(siteKey, url) {
+async function downloadSocialVideo(siteKey, url, extraArgs = []) {
   const site = SOCIAL_SITES[siteKey];
   const basePath = path.resolve(TEMP_DIR, getRandomName());
   const downloadedPath = `${basePath}.mp4`;
@@ -692,6 +713,7 @@ async function downloadSocialVideo(siteKey, url) {
   try {
     await runYtDlp([
       ...buildSocialAuthArgs(site),
+      ...extraArgs,
       "--playlist-items",
       "1",
       "--force-ipv4",
@@ -727,20 +749,7 @@ async function downloadSocialVideo(siteKey, url) {
     );
   }
 
-  if (await isWhatsAppFriendly(downloadedPath)) {
-    return downloadedPath;
-  }
-
-  try {
-    await convertForWhatsApp(downloadedPath, convertedPath);
-  } catch {
-    fs.rmSync(convertedPath, { force: true });
-    throw new Error("Baixei o vídeo, mas não consegui converter para o WhatsApp.");
-  } finally {
-    fs.rmSync(downloadedPath, { force: true });
-  }
-
-  return convertedPath;
+  return ensureWhatsAppVideo(downloadedPath, convertedPath);
 }
 
 /**
@@ -795,8 +804,100 @@ async function downloadSocialAudio(siteKey, url) {
 export const downloadFromInstagram = (url) =>
   downloadSocialVideo("instagram", url);
 
-/** @param {string} url link validado por parseXUrl */
-export const downloadFromX = (url) => downloadSocialVideo("x", url);
+const FXTWITTER_API = "https://api.fxtwitter.com/status";
+const FALLBACK_MAX_BYTES = 64 * 1024 * 1024;
+const FALLBACK_TIMEOUT_MS = 120_000;
+
+/**
+ * Plano B do /x: o api.fxtwitter.com (serviço gratuito que lê posts do X)
+ * devolve o link direto do mp4. Ajuda quando o X esconde o vídeo do yt-dlp
+ * sem login, o que acontece bastante com IP de servidor (EC2).
+ * Pega o primeiro vídeo do post ou, se não houver, o do post citado.
+ *
+ * @returns {Promise<string | null>} caminho do mp4, ou null se não achou vídeo
+ */
+async function downloadXViaFxTwitter(url) {
+  const id = url.match(/\/status\/(\d+)/)?.[1];
+
+  if (!id) return null;
+
+  const response = await fetch(`${FXTWITTER_API}/${id}`, {
+    headers: { "User-Agent": "bot-whatsapp/1.0" },
+    signal: AbortSignal.timeout(20_000),
+  });
+
+  if (!response.ok) return null;
+
+  const { tweet } = await response.json();
+  const videos = [
+    ...(tweet?.media?.videos || []),
+    ...(tweet?.quote?.media?.videos || []),
+  ];
+  const videoUrl = videos.find((video) => video?.url)?.url;
+
+  if (!videoUrl || !/^https:\/\/video\.twimg\.com\//.test(videoUrl)) {
+    return null;
+  }
+
+  const media = await fetch(videoUrl, {
+    signal: AbortSignal.timeout(FALLBACK_TIMEOUT_MS),
+  });
+
+  if (!media.ok) return null;
+
+  if (Number(media.headers.get("content-length")) > FALLBACK_MAX_BYTES) {
+    throw new WarningError("O vídeo passou do limite de tamanho.");
+  }
+
+  const buffer = Buffer.from(await media.arrayBuffer());
+
+  if (buffer.length > FALLBACK_MAX_BYTES) {
+    throw new WarningError("O vídeo passou do limite de tamanho.");
+  }
+
+  const basePath = path.resolve(TEMP_DIR, getRandomName());
+  const downloadedPath = `${basePath}.mp4`;
+
+  await fs.promises.writeFile(downloadedPath, buffer);
+
+  return ensureWhatsAppVideo(downloadedPath, `${basePath}-wa.mp4`);
+}
+
+/**
+ * /x: tenta o yt-dlp e, se falhar, o fxtwitter. "Sem vídeo" do yt-dlp não é
+ * confiável no X (sem login ele às vezes não enxerga o vídeo), então só vira
+ * resposta depois do plano B também não achar nada.
+ *
+ * @param {string} url link validado por parseXUrl
+ */
+export async function downloadFromX(url) {
+  try {
+    return await downloadSocialVideo("x", url);
+  } catch (ytDlpError) {
+    errorLog(`yt-dlp não baixou o post do X, tentando o fxtwitter: ${ytDlpError.message}`);
+
+    let fallbackError = null;
+
+    try {
+      const filePath = await downloadXViaFxTwitter(url);
+
+      if (filePath) return filePath;
+    } catch (error) {
+      if (error instanceof WarningError) throw error;
+
+      fallbackError = error;
+      errorLog(`fxtwitter também falhou: ${error.message}`);
+    }
+
+    if (!fallbackError && /não tem vídeo/.test(ytDlpError.message)) {
+      throw new WarningError(
+        "Não achei vídeo nesse post. Se ele tem vídeo, pode ser conteúdo sensível ou de conta protegida, que o X só libera com login (X_COOKIES_FILE).",
+      );
+    }
+
+    throw ytDlpError;
+  }
+}
 
 /** @param {string} url link validado por parseTikTokUrl */
 export const downloadFromTikTok = (url) => downloadSocialVideo("tiktok", url);
