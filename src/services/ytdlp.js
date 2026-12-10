@@ -12,6 +12,8 @@ import path from "node:path";
 import {
   INSTAGRAM_COOKIES_FILE,
   TEMP_DIR,
+  TIKTOK_COOKIES_FILE,
+  X_COOKIES_FILE,
   YTDLP_COOKIES_FILE,
   YTDLP_PROXY,
 } from "../config.js";
@@ -407,15 +409,96 @@ export function parseInstagramUrl(input) {
   }
 }
 
-function buildInstagramAuthArgs() {
+const X_HOST = /^(?:(?:www|mobile)\.)?(?:x|twitter)\.com$/i;
+const X_STATUS_PATH = /^\/(\w+|i(?:\/web)?)\/status(?:es)?\/(\d+)/i;
+
+/**
+ * Valida um link de post do X (Twitter) e devolve ele limpo:
+ * https://x.com/usuario/status/123. Aceita twitter.com, mobile e /i/status.
+ *
+ * @param {string} input
+ * @returns {string | null}
+ */
+export function parseXUrl(input) {
+  const link = String(input || "").trim().split(/\s+/)[0];
+
+  try {
+    const url = new URL(/^https?:/i.test(link) ? link : `https://${link}`);
+
+    if (!X_HOST.test(url.hostname)) {
+      return null;
+    }
+
+    const match = url.pathname.match(X_STATUS_PATH);
+
+    if (!match) {
+      return null;
+    }
+
+    const user = /^i/i.test(match[1]) ? "i" : match[1];
+
+    return `https://x.com/${user}/status/${match[2]}`;
+  } catch {
+    return null;
+  }
+}
+
+const TIKTOK_HOST = /^(?:[\w-]+\.)?tiktok\.com$/i;
+
+/**
+ * Valida um link do TikTok (vídeo ou link curto vm./vt.tiktok.com) e
+ * devolve ele sem os parâmetros de rastreio.
+ *
+ * @param {string} input
+ * @returns {string | null}
+ */
+export function parseTikTokUrl(input) {
+  const link = String(input || "").trim().split(/\s+/)[0];
+
+  try {
+    const url = new URL(/^https?:/i.test(link) ? link : `https://${link}`);
+
+    if (!TIKTOK_HOST.test(url.hostname) || url.pathname.length < 2) {
+      return null;
+    }
+
+    return `https://${url.hostname.toLowerCase()}${url.pathname}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Cada rede: nome para as mensagens e de onde vêm os cookies (conta logada),
+ * para quando o site pedir login.
+ */
+const SOCIAL_SITES = {
+  instagram: {
+    label: "Instagram",
+    cookies: () => INSTAGRAM_COOKIES_FILE || YTDLP_COOKIES_FILE,
+    cookiesSetting: "INSTAGRAM_COOKIES_FILE",
+  },
+  x: {
+    label: "X (Twitter)",
+    cookies: () => X_COOKIES_FILE || YTDLP_COOKIES_FILE,
+    cookiesSetting: "X_COOKIES_FILE",
+  },
+  tiktok: {
+    label: "TikTok",
+    cookies: () => TIKTOK_COOKIES_FILE || YTDLP_COOKIES_FILE,
+    cookiesSetting: "TIKTOK_COOKIES_FILE",
+  },
+};
+
+function buildSocialAuthArgs(site) {
   const args = [];
-  const cookies = INSTAGRAM_COOKIES_FILE || YTDLP_COOKIES_FILE;
+  const cookies = site.cookies();
 
   if (cookies) {
     if (fs.existsSync(cookies)) {
       args.push("--cookies", cookies);
     } else {
-      errorLog(`Arquivo de cookies do Instagram não existe: ${cookies}`);
+      errorLog(`Arquivo de cookies do ${site.label} não existe: ${cookies}`);
     }
   }
 
@@ -427,18 +510,24 @@ function buildInstagramAuthArgs() {
 }
 
 /** Troca a mensagem genérica do yt-dlp por uma que explica o problema. */
-function instagramError(details) {
-  if (/login|log in|rate-limit|rate limit|cookies|checkpoint|401|429/i.test(details)) {
+function socialError(site, details) {
+  if (/no video|There is no video|No video formats|does not contain a video|Unsupported URL.*photo/i.test(details)) {
+    return new WarningError("Esse post não tem vídeo, só foto ou texto!");
+  }
+
+  if (/login|log in|sign in|authenticat|NSFW|age-restricted|sensitive|rate-limit|rate limit|cookies|checkpoint|401|429/i.test(details)) {
     return new WarningError(
-      "O Instagram pediu login para liberar esse vídeo. O dono do bot precisa configurar INSTAGRAM_COOKIES_FILE.",
+      `O ${site.label} pediu login para liberar esse vídeo. O dono do bot precisa configurar ${site.cookiesSetting}.`,
     );
   }
 
-  if (/no video formats|There is no video|No video/i.test(details)) {
-    return new WarningError("Esse post não tem vídeo, só foto!");
+  if (/IP address is blocked|geo.?restrict|not available in your (country|region)/i.test(details)) {
+    return new WarningError(
+      `O ${site.label} bloqueia esse vídeo na região do servidor do bot.`,
+    );
   }
 
-  if (/private|not available|404|Unable to extract|doesn't exist/i.test(details)) {
+  if (/private|protected|not available|unavailable|404|Unable to extract|doesn't exist|suspended|deleted/i.test(details)) {
     return new WarningError(
       "Não achei esse vídeo. Ele pode ser privado, ter sido apagado ou o link está errado.",
     );
@@ -495,7 +584,9 @@ async function isWhatsAppFriendly(filePath) {
 
     return (
       video.codec_name === "h264" &&
-      video.pix_fmt === "yuv420p" &&
+      // yuvj420p é o mesmo 4:2:0 em faixa de cor cheia (comum em vídeo de
+      // celular e do X); o WhatsApp toca normal.
+      ["yuv420p", "yuvj420p"].includes(video.pix_fmt) &&
       /baseline|main|^high$/i.test(video.profile || "") &&
       Math.max(video.width || 0, video.height || 0) <= WHATSAPP_MAX_SIDE &&
       (!audio || audio.codec_name === "aac")
@@ -519,7 +610,7 @@ async function convertForWhatsApp(inputPath, outputPath) {
     "-map",
     "0:a:0?",
     "-vf",
-    `scale=w='min(${WHATSAPP_MAX_SIDE},iw)':h='min(${WHATSAPP_MAX_SIDE},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p`,
+    `scale=w='min(${WHATSAPP_MAX_SIDE},iw)':h='min(${WHATSAPP_MAX_SIDE},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p`,
     "-fpsmax",
     "30",
     "-c:v",
@@ -530,6 +621,8 @@ async function convertForWhatsApp(inputPath, outputPath) {
     "26",
     "-profile:v",
     "main",
+    "-color_range",
+    "tv",
     "-c:a",
     "aac",
     "-b:a",
@@ -543,20 +636,23 @@ async function convertForWhatsApp(inputPath, outputPath) {
 }
 
 /**
- * Baixa o vídeo de um reel/post do Instagram em mp4 na pasta temporária,
- * já num formato que o WhatsApp toca. Em carrossel, pega o primeiro vídeo.
+ * Baixa o vídeo de um post (Instagram, X, TikTok) em mp4 na pasta
+ * temporária, já num formato que o WhatsApp toca. Em carrossel/thread com
+ * vários vídeos, pega o primeiro.
  *
- * @param {string} url link já validado por parseInstagramUrl
+ * @param {keyof SOCIAL_SITES} siteKey
+ * @param {string} url link já validado pelo parse* do site
  * @returns {Promise<string>} caminho do mp4
  */
-export async function downloadFromInstagram(url) {
+async function downloadSocialVideo(siteKey, url) {
+  const site = SOCIAL_SITES[siteKey];
   const basePath = path.resolve(TEMP_DIR, getRandomName());
   const downloadedPath = `${basePath}.mp4`;
   const convertedPath = `${basePath}-wa.mp4`;
 
   try {
     await runYtDlp([
-      ...buildInstagramAuthArgs(),
+      ...buildSocialAuthArgs(site),
       "--playlist-items",
       "1",
       "--force-ipv4",
@@ -582,8 +678,8 @@ export async function downloadFromInstagram(url) {
       url,
     ]);
   } catch (error) {
-    throw instagramError(error.details || "") ||
-      new Error("Não consegui baixar esse vídeo do Instagram.");
+    throw socialError(site, error.details || "") ||
+      new Error(`Não consegui baixar esse vídeo do ${site.label}.`);
   }
 
   if (!fs.existsSync(downloadedPath)) {
@@ -607,3 +703,64 @@ export async function downloadFromInstagram(url) {
 
   return convertedPath;
 }
+
+/**
+ * Baixa só o som de um post (ex.: música de um TikTok) em mp3.
+ *
+ * @param {keyof SOCIAL_SITES} siteKey
+ * @param {string} url
+ * @returns {Promise<string>} caminho do mp3
+ */
+async function downloadSocialAudio(siteKey, url) {
+  const site = SOCIAL_SITES[siteKey];
+  const basePath = path.resolve(TEMP_DIR, getRandomName());
+  const outputPath = `${basePath}.mp3`;
+
+  try {
+    await runYtDlp([
+      ...buildSocialAuthArgs(site),
+      "--playlist-items",
+      "1",
+      "--force-ipv4",
+      "--no-warnings",
+      "--no-progress",
+      "--quiet",
+      "--format",
+      "bestaudio/best",
+      "--extract-audio",
+      "--audio-format",
+      "mp3",
+      "--audio-quality",
+      "5",
+      "--max-filesize",
+      VIDEO_MAX_FILESIZE,
+      "--output",
+      `${basePath}.%(ext)s`,
+      url,
+    ]);
+  } catch (error) {
+    throw socialError(site, error.details || "") ||
+      new Error(`Não consegui baixar esse áudio do ${site.label}.`);
+  }
+
+  if (!fs.existsSync(outputPath)) {
+    throw new WarningError(
+      "O áudio passou do limite de tamanho ou não pôde ser convertido.",
+    );
+  }
+
+  return outputPath;
+}
+
+/** @param {string} url link validado por parseInstagramUrl */
+export const downloadFromInstagram = (url) =>
+  downloadSocialVideo("instagram", url);
+
+/** @param {string} url link validado por parseXUrl */
+export const downloadFromX = (url) => downloadSocialVideo("x", url);
+
+/** @param {string} url link validado por parseTikTokUrl */
+export const downloadFromTikTok = (url) => downloadSocialVideo("tiktok", url);
+
+/** @param {string} url link validado por parseTikTokUrl */
+export const downloadTikTokAudio = (url) => downloadSocialAudio("tiktok", url);

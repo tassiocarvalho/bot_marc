@@ -1,47 +1,62 @@
+/**
+ * Baixa vídeo do TikTok com o yt-dlp, de graça, sem API paga.
+ *
+ * @author bot_marc
+ */
 import { PREFIX } from "../../../config.js";
 import { InvalidParameterError, WarningError } from "../../../errors/index.js";
-import { download } from "../../../services/spider-x-api.js";
-import { errorLog } from "../../../utils/logger.js";
+import { withDownloadQueue } from "../../../services/download-queue.js";
+import {
+  downloadFromTikTok,
+  parseTikTokUrl,
+} from "../../../services/ytdlp.js";
+import { removeFileIfExists } from "../../../utils/index.js";
 
 export default {
   name: "tik-tok",
-  description: "Faço o download de vídeos do TikTok",
-  commands: ["tik-tok", "ttk", "tik"],
-  usage: `${PREFIX}tik-tok https://www.tiktok.com/@yrrefutavel/video/7359413022483287301`,
+  description: "Baixo vídeos do TikTok",
+  commands: ["tiktok", "tik-tok", "ttk", "tik", "tt"],
+  usage: `${PREFIX}tiktok https://www.tiktok.com/@usuario/video/7359413022483287301`,
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({
-    sendVideoFromURL,
+  handle: withDownloadQueue("tiktok", async ({
+    sendVideoFromFile,
     fullArgs,
     sendWaitReact,
     sendSuccessReact,
     sendErrorReply,
   }) => {
     if (!fullArgs.length) {
-      throw new InvalidParameterError("Você precisa enviar uma URL do TikTok!");
+      throw new InvalidParameterError(
+        "Você precisa enviar o link de um vídeo do TikTok!",
+      );
+    }
+
+    const url = parseTikTokUrl(fullArgs);
+
+    if (!url) {
+      throw new WarningError("Esse link não é do TikTok!");
     }
 
     await sendWaitReact();
 
-    if (!fullArgs.includes("tiktok")) {
-      throw new WarningError("O link não é do TikTok!");
-    }
+    let filePath = null;
 
     try {
-      const data = await download("tik-tok", fullArgs);
-
-      if (!data) {
-        await sendErrorReply("Nenhum resultado encontrado!");
-        return;
-      }
+      filePath = await downloadFromTikTok(url);
 
       await sendSuccessReact();
 
-      await sendVideoFromURL(data.download_link);
+      await sendVideoFromFile(filePath);
     } catch (error) {
-      errorLog(JSON.stringify(error, null, 2));
+      if (error instanceof WarningError) {
+        throw error;
+      }
+
       await sendErrorReply(error.message);
+    } finally {
+      removeFileIfExists(filePath);
     }
-  },
+  }),
 };

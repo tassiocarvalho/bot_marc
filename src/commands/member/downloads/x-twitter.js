@@ -1,21 +1,25 @@
+/**
+ * Baixa o vídeo de um post do X (Twitter) com o yt-dlp, de graça, sem API
+ * paga.
+ *
+ * @author bot_marc
+ */
 import { PREFIX } from "../../../config.js";
 import { InvalidParameterError, WarningError } from "../../../errors/index.js";
-import { xTwitter } from "../../../services/spider-x-api.js";
-import { errorLog } from "../../../utils/logger.js";
-
-const VIDEO_EXTENSIONS = /\.(mp4|webm|mov|mkv)(\?|$)/i;
+import { withDownloadQueue } from "../../../services/download-queue.js";
+import { downloadFromX, parseXUrl } from "../../../services/ytdlp.js";
+import { removeFileIfExists } from "../../../utils/index.js";
 
 export default {
   name: "x-twitter",
-  description: "Faço o download de vídeos ou imagens do X (Twitter)",
-  commands: ["xtwitter", "twitter", "x"],
-  usage: `${PREFIX}xtwitter https://x.com/usuario/status/1234567890`,
+  description: "Baixo vídeos do X (Twitter)",
+  commands: ["x", "twitter", "xtwitter", "tw"],
+  usage: `${PREFIX}x https://x.com/usuario/status/1234567890`,
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({
-    sendVideoFromURL,
-    sendImageFromURL,
+  handle: withDownloadQueue("x", async ({
+    sendVideoFromFile,
     fullArgs,
     sendWaitReact,
     sendSuccessReact,
@@ -23,35 +27,34 @@ export default {
   }) => {
     if (!fullArgs.length) {
       throw new InvalidParameterError(
-        "Você precisa enviar uma URL do X (Twitter)!",
+        "Você precisa enviar o link de um post do X (Twitter)!",
       );
+    }
+
+    const url = parseXUrl(fullArgs);
+
+    if (!url) {
+      throw new WarningError("Esse link não é de um post do X (Twitter)!");
     }
 
     await sendWaitReact();
 
-    if (!fullArgs.includes("x.com") && !fullArgs.includes("twitter.com")) {
-      throw new WarningError("O link não é do X (Twitter)!");
-    }
+    let filePath = null;
 
     try {
-      const data = await xTwitter(fullArgs);
-
-      if (!data || !data.url) {
-        await sendErrorReply("Nenhum resultado encontrado!");
-        return;
-      }
+      filePath = await downloadFromX(url);
 
       await sendSuccessReact();
 
-      if (VIDEO_EXTENSIONS.test(data.url)) {
-        await sendVideoFromURL(data.url);
-        return;
+      await sendVideoFromFile(filePath);
+    } catch (error) {
+      if (error instanceof WarningError) {
+        throw error;
       }
 
-      await sendImageFromURL(data.url);
-    } catch (error) {
-      errorLog(JSON.stringify(error, null, 2));
       await sendErrorReply(error.message);
+    } finally {
+      removeFileIfExists(filePath);
     }
-  },
+  }),
 };
