@@ -152,7 +152,23 @@ export async function connect() {
       }
 
       if (statusCode === DisconnectReason.loggedOut) {
-        errorLog("Bot desconectado!");
+        // O WhatsApp desconectou o aparelho: a sessão salva não vale mais e
+        // reconectar sozinho não adianta. Precisa parear de novo.
+        errorLog(
+          [
+            "",
+            "############################################################",
+            "#  🚨 WHATSAPP DESLOGOU O BOT (loggedOut) 🚨",
+            "#  A sessão salva não vale mais. É PRECISO PAREAR DE NOVO:",
+            "#    1. Pare o bot",
+            "#    2. bash reset-qr-auth.sh   (apaga assets/auth/baileys)",
+            "#    3. npm start e digite o número do bot",
+            "#    4. No celular: Aparelhos conectados > Conectar com",
+            "#       número de telefone > digite o código que aparecer",
+            "############################################################",
+            "",
+          ].join("\n"),
+        );
       } else {
         switch (statusCode) {
           case DisconnectReason.badSession:

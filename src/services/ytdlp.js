@@ -74,6 +74,23 @@ const PROXY_CHECK_TIMEOUT_MS = 1500;
 
 let preferFallbackUntil = 0;
 let proxyCheck = { at: 0, alive: false };
+let warnedProxyDown = false;
+
+/** Avisa uma vez quando a reserva cai, e de novo só se ela voltar e cair. */
+function logProxyState(alive) {
+  if (alive) {
+    warnedProxyDown = false;
+    return;
+  }
+
+  if (warnedProxyDown) return;
+
+  warnedProxyDown = true;
+  errorLog(
+    `Rota reserva do yt-dlp fora do ar (${YTDLP_FALLBACK_PROXY}): downloads bloqueados não vão ter segunda tentativa. ` +
+      "Instale/ligue o WARP com scripts/setup-anti-bloqueio.sh ou use YTDLP_FALLBACK_PROXY=off.",
+  );
+}
 
 function fallbackProxyAddress() {
   if (!YTDLP_FALLBACK_PROXY || YTDLP_FALLBACK_PROXY === "off") {
@@ -107,6 +124,7 @@ function isFallbackProxyAlive() {
     const done = (alive) => {
       socket.destroy();
       proxyCheck = { at: Date.now(), alive };
+      logProxyState(alive);
       resolve(alive);
     };
 

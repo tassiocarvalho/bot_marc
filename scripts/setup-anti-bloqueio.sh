@@ -104,10 +104,27 @@ fi
 step "2/3 Gerador de PO Token do YouTube"
 # ---------------------------------------------------------------------------
 
-POT_TAG=$(curl -fsSL https://api.github.com/repos/Brainicism/bgutil-ytdlp-pot-provider/releases/latest |
-  grep -m1 '"tag_name"' | cut -d '"' -f4)
+POT_TAG=""
+POT_RUNNING=false
 
-if [ -z "$POT_TAG" ]; then
+# Se já tem um gerador respondendo (por exemplo no Docker), não mexe nele:
+# instalar outro brigaria pela mesma porta.
+if curl -s --max-time 3 "http://127.0.0.1:$POT_PORT/ping" >/dev/null; then
+  POT_RUNNING=true
+  ok "Já existe um gerador de PO Token na porta $POT_PORT (Docker?). Mantido como está."
+  if [ -n "$(ls -A ~/.config/yt-dlp/plugins 2>/dev/null)" ]; then
+    ok "Plugin já instalado em ~/.config/yt-dlp/plugins"
+  else
+    warn "Não achei o plugin em ~/.config/yt-dlp/plugins. Sem ele o yt-dlp não usa o gerador."
+  fi
+else
+  POT_TAG=$(curl -fsSL https://api.github.com/repos/Brainicism/bgutil-ytdlp-pot-provider/releases/latest |
+    grep -m1 '"tag_name"' | cut -d '"' -f4)
+fi
+
+if [ "$POT_RUNNING" = true ]; then
+  :
+elif [ -z "$POT_TAG" ]; then
   fail "Não consegui descobrir a versão do bgutil (GitHub fora?). Pulando."
 elif ! command -v node >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
   fail "Precisa de node e git instalados. Pulando."

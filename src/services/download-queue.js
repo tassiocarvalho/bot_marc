@@ -108,16 +108,70 @@ function waitUntilOnline() {
   return new Promise((resolve) => onlineWaiters.push(resolve));
 }
 
-async function reportFailure(props, error) {
-  try {
-    if (error instanceof WarningError) {
-      await props.sendWarningReply(error.message);
-    } else {
-      errorLog(`Erro no download da fila: ${error.message}`);
-      await props.sendErrorReply(error.message);
+const REPORT_TIMEOUT_IN_MILLISECONDS = 20_000;
+const REPORT_RETRY_INTERVAL_IN_MILLISECONDS = 15_000;
+const REPORT_RETRY_DEADLINE_IN_MILLISECONDS = 5 * 60 * 1000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("tempo esgotado")), ms);
+  });
+
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Troca o ⏳ por ⚠️/❌ e responde com o motivo. */
+function sendFailure(props, error) {
+  const send =
+    error instanceof WarningError ? props.sendWarningReply : props.sendErrorReply;
+
+  return withTimeout(send(error.message), REPORT_TIMEOUT_IN_MILLISECONDS);
+}
+
+/**
+ * Se a conexão caiu bem na hora do erro, o aviso falha com "Connection
+ * Closed" e a mensagem ficaria com ⏳ para sempre. Tenta de novo pela
+ * conexão nova, sem segurar a vaga da fila enquanto espera.
+ */
+async function retryFailureReport(request, error) {
+  const deadline = Date.now() + REPORT_RETRY_DEADLINE_IN_MILLISECONDS;
+
+  while (Date.now() < deadline) {
+    await sleep(REPORT_RETRY_INTERVAL_IN_MILLISECONDS);
+
+    if (!link || !isOnline) continue;
+
+    const props = link.createProps(link.socket, request.webMessage);
+
+    if (!props) return;
+
+    try {
+      await sendFailure(props, error);
+      return;
+    } catch {
+      // Ainda sem conexão: tenta no próximo ciclo.
     }
+  }
+
+  errorLog("Desisti de avisar sobre o erro do download: a conexão não voltou.");
+}
+
+async function reportFailure(request, props, error) {
+  if (!(error instanceof WarningError)) {
+    errorLog(`Erro no download da fila: ${error.message}`);
+  }
+
+  try {
+    await sendFailure(props, error);
   } catch (sendError) {
-    errorLog(`Não consegui avisar sobre o erro do download: ${sendError.message}`);
+    errorLog(
+      `Não consegui avisar sobre o erro do download (${sendError.message}). Tento de novo quando a conexão voltar.`,
+    );
+
+    retryFailureReport(request, error).catch(() => {});
   }
 }
 
@@ -135,7 +189,7 @@ function enqueue(request, originalProps, notifyQueued) {
     try {
       await handlers.get(request.command)(props);
     } catch (error) {
-      await reportFailure(props, error);
+      await reportFailure(request, props, error);
     }
   };
 
