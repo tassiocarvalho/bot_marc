@@ -15,3 +15,11 @@ database/pets/
 # Contagem de mensagens do /rank
 database/message-ranking.json
 database/download-queue.json
+
+# Backups da sessão do WhatsApp - NUNCA versionar
+assets/auth/baileys.bak-*/
+
+# Logs e rankings dos jogos
+bot.log
+database/hangman-ranking.json
+database/tic-tac-toe-ranking.json
