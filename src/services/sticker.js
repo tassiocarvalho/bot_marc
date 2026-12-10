@@ -8,8 +8,9 @@ import webp from "node-webpmux";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
-import { BOT_EMOJI, STICKER_AUTHOR, TEMP_DIR } from "../config.js";
-import { getRandomName, getRandomNumber, getUserName } from "../utils/index.js";
+import { TEMP_DIR } from "../config.js";
+import { buildStickerMetadata } from "../utils/stickerMetadata.js";
+import { getRandomName, getRandomNumber } from "../utils/index.js";
 
 export async function addStickerMetadata(media, metadata) {
   const tmpFileIn = getRandomName("webp");
@@ -211,10 +212,7 @@ export async function createSticker(paramsHandler) {
     userLid,
   } = paramsHandler;
 
-  const metadata = {
-    username: getUserName(webMessage, userLid),
-    botName: `${BOT_EMOJI} ${STICKER_AUTHOR}`,
-  };
+  const metadata = buildStickerMetadata(webMessage, userLid);
 
   const outputTempPath = path.resolve(TEMP_DIR, getRandomName("webp"));
   let inputPath = null;

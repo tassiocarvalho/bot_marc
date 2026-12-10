@@ -3,7 +3,8 @@
  *
  * @author bot_marc
  */
-import { BOT_EMOJI, PREFIX, STICKER_AUTHOR } from "../../config.js";
+import { PREFIX } from "../../config.js";
+import { buildStickerMetadata } from "../../utils/stickerMetadata.js";
 import { InvalidParameterError, WarningError } from "../../errors/index.js";
 import {
   AUDIO_STICKER_MAX_SECONDS,
@@ -12,7 +13,6 @@ import {
 import {
   getContent,
   getRandomName,
-  getUserName,
   removeFileIfExists,
 } from "../../utils/index.js";
 
@@ -56,10 +56,7 @@ export default {
         webMessage,
         videoPath,
         seconds,
-        metadata: {
-          username: getUserName(webMessage, userLid),
-          botName: `${BOT_EMOJI} ${STICKER_AUTHOR}`,
-        },
+        metadata: buildStickerMetadata(webMessage, userLid),
       });
 
       await sendSuccessReact();

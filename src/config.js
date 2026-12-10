@@ -13,8 +13,15 @@ export const BOT_EMOJI = "🤖";
 // Nome do bot (mude se preferir).
 export const BOT_NAME = "bot_marc";
 
-// Nome usado como autor/publisher das figurinhas.
-export const STICKER_AUTHOR = "bot_marc_tassio";
+// Assinatura das figurinhas (aparece ao tocar na figurinha):
+//   🤖 Tássio BOT • p/ <quem pediu>      <- nome do pacote
+//   📲 Alugar fale: (75) 98325-8635       <- autor
+// Montada em src/utils/stickerMetadata.js.
+export const STICKER_BRAND = "Tássio BOT";
+export const STICKER_CONTACT = "Alugar fale: (75) 98325-8635";
+
+// Mantido por compatibilidade: autor "puro" das figurinhas.
+export const STICKER_AUTHOR = STICKER_BRAND;
 
 // LID do bot (no caso, o que você rodará o bot).
 // Para obter o LID do bot, use o comando <prefixo>lid respondendo em cima de uma mensagem do número do bot

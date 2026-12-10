@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { BOT_EMOJI, PREFIX, STICKER_AUTHOR, TEMP_DIR } from "../../config.js";
+import { PREFIX, TEMP_DIR } from "../../config.js";
+import { buildStickerMetadata } from "../../utils/stickerMetadata.js";
 import { InvalidParameterError } from "../../errors/index.js";
 import { brat } from "../../services/spider-x-api.js";
 import { processStaticSticker } from "../../services/sticker.js";
@@ -53,15 +54,7 @@ export default {
       const imageBuffer = Buffer.from(await response.arrayBuffer());
       await fs.promises.writeFile(inputPath, imageBuffer);
 
-      const username =
-        webMessage.pushName ||
-        webMessage.notifyName ||
-        userLid.replace(/@lid/, "");
-
-      const metadata = {
-        username,
-        botName: `${BOT_EMOJI} ${STICKER_AUTHOR}`,
-      };
+      const metadata = buildStickerMetadata(webMessage, userLid);
 
       finalStickerPath = await processStaticSticker(inputPath, metadata);
 
