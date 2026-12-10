@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pino from "pino";
+import QRCode from "qrcode";
 import { PREFIX, TEMP_DIR } from "./config.js";
 import { load } from "./loader.js";
 import { ensureAllGroupFolders, ensureGroupFolder } from "./services/pet.js";
@@ -71,6 +72,42 @@ function clearScreenWithBanner() {
   bannerLog();
 }
 
+// Escolhido uma vez por execução: as reconexões durante o pareamento
+// (QR expirado, reinício pedido pelo WhatsApp) não perguntam de novo.
+let pairingMethod = null;
+
+async function askPairingMethod() {
+  if (pairingMethod) return pairingMethod;
+
+  console.log(
+    "Como você quer conectar o bot?\n  1 - Código de pareamento (digita o número do bot)\n  2 - QR code (lê com a câmera do celular)",
+  );
+
+  const answer = (await question("Escolha 1 ou 2: ")).trim();
+  pairingMethod = answer === "2" ? "qr" : "code";
+
+  return pairingMethod;
+}
+
+// O QR também vai para uma imagem, para quando o terminal for estreito
+// demais (ele precisa de ~61 colunas) ou o bot rodar sem tela.
+const PAIRING_QR_IMAGE = path.join(TEMP_DIR, "pairing-qr.png");
+
+async function printPairingQr(qr) {
+  const options = { margin: 2, errorCorrectionLevel: "L" };
+  const text = await QRCode.toString(qr, { ...options, type: "utf8" });
+
+  try {
+    await QRCode.toFile(PAIRING_QR_IMAGE, qr, { ...options, width: 480 });
+  } catch (error) {
+    warningLog(`Não consegui salvar a imagem do QR: ${error.message}`);
+  }
+
+  console.log(
+    `\n${text}\nNo celular: WhatsApp > Aparelhos conectados > Conectar um aparelho e aponte a câmera para o QR acima.\nO QR muda sozinho a cada ~20 segundos. Também salvo em imagem: ${PAIRING_QR_IMAGE}\n`,
+  );
+}
+
 export async function connect() {
   const baileysFolder = path.resolve(
     __dirname,
@@ -102,7 +139,19 @@ export async function connect() {
     shouldSyncHistoryMessage: () => false,
   });
 
-  if (!socket.authState.creds.registered) {
+  // Pareado por QR, o Baileys salva a sessão (creds.me) mas deixa
+  // registered=false; só o pareamento por código marca registered.
+  const { creds } = socket.authState;
+  const needsPairing = !creds.registered && !creds.me?.id;
+
+  const usePairingCode =
+    needsPairing && (await askPairingMethod()) === "code";
+
+  if (needsPairing && !usePairingCode) {
+    infoLog("Esperando o WhatsApp gerar o QR code...");
+  }
+
+  if (usePairingCode) {
     clearScreenWithBanner();
     console.log(
       'Informe o número do bot (SP/RJ exigem 9º dígito). \nExemplo: "+5511912345678", demais estados: "+554112345678":',
@@ -124,7 +173,11 @@ export async function connect() {
   }
 
   socket.ev.on("connection.update", async (update) => {
-    const { connection, lastDisconnect } = update;
+    const { connection, lastDisconnect, qr } = update;
+
+    if (qr && pairingMethod === "qr") {
+      await printPairingQr(qr);
+    }
 
     if (connection === "close") {
       const error = lastDisconnect?.error;
