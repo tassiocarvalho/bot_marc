@@ -5,6 +5,8 @@
  *  - Faltando 1 dia para vencer, avisa UMA vez marcando só os admins (hidetag).
  *  - Vencido, ainda funciona por SUBSCRIPTION_GRACE_DAYS dias (carência).
  *    Depois disso bloqueia tudo, menos o /pagar e o /assinatura.
+ *  - Vencido, o primeiro comando do dia manda o pedido de pagamento com o
+ *    Pix marcando os admins (hidetag). Só 1x por dia; outro Pix, só no /pagar.
  *  - /pagar gera o Pix com o valor da faixa de membros do grupo. O bot
  *    consulta o Mercado Pago a cada 20s e, quando o pagamento é aprovado,
  *    libera mais SUBSCRIPTION_DAYS dias e avisa no grupo.
@@ -42,7 +44,6 @@ const DAY = 24 * HOUR;
 
 const CHECK_INTERVAL_MS = 10 * MINUTE;
 const PAYMENT_POLL_MS = 20 * 1000;
-const BLOCKED_NOTICE_INTERVAL_MS = 6 * HOUR;
 const KEEP_PAYMENTS_MS = 60 * DAY;
 
 /** Comandos que continuam funcionando com o grupo bloqueado. */
@@ -211,38 +212,96 @@ function commandOf(webMessage, groupId) {
   return formatCommand(text.slice(prefix.length).split(/\s+/)[0]);
 }
 
-async function noticeBlocked(groupId, group) {
+/** Já mandou o pedido de pagamento hoje (dia no horário de Brasília)? */
+const noticedToday = (group, now = Date.now()) =>
+  !!group.blockedNoticeAt && formatDate(group.blockedNoticeAt) === formatDate(now);
+
+/**
+ * Manda no grupo o pedido de pagamento marcando só os admins (hidetag):
+ * QR code do Pix com a explicação e, depois, o copia e cola.
+ * Se o Pix falhar, vai só o texto pedindo o /pagar.
+ */
+async function sendPaymentRequest(groupId, group, header) {
+  const info = await groupInfo(groupId);
+  const { price, label } = priceTier(info.members);
+  const prefix = getPrefix(groupId);
+
+  const details =
+    `👥 O grupo tem *${info.members} membros*, então o valor é *${formatMoney(price)}* (faixa ${label}).`;
+
+  let charge = null;
+
+  try {
+    charge = await createPixCharge({ groupId, requestedBy: "aviso" });
+  } catch (error) {
+    errorLog(`Não consegui gerar o Pix do aviso em ${groupId}: ${error.message}`);
+  }
+
+  if (!charge) {
+    await sendToGroup(groupId, {
+      text:
+        `${header}\n\n${details}\n\n` +
+        `Para pagar, um admin digita *${prefix}pagar* e o bot gera o Pix. A liberação é automática ✅`,
+      mentions: info.admins,
+    });
+    return { members: info.members, price, expiresAt: null };
+  }
+
+  // O aviso sempre sai; só marca, para um /pagar logo depois não repetir o QR.
+  claimPixSend(charge.id, { force: true });
+
+  const image = charge.qrBase64
+    ? Buffer.from(charge.qrBase64, "base64")
+    : await QRCode.toBuffer(charge.qrCode, { width: 480, margin: 2 });
+
+  await sendToGroup(groupId, {
+    image,
+    caption:
+      `${header}\n\n${details}\n\n` +
+      `💳 Pague o Pix deste QR code: fica liberado até *${formatDate(nextPaidUntil(group))}*. A liberação é automática ✅\n` +
+      `⏳ Vale até as *${formatTime(charge.expiresAt)}*. O copia e cola vai na próxima mensagem.\n\n` +
+      `Para gerar outro QR code ou chave Pix, um admin digita *${prefix}pagar*.`,
+    mentions: info.admins,
+  });
+  await sendToGroup(groupId, { text: charge.qrCode });
+
+  return { members: info.members, price, expiresAt: charge.expiresAt };
+}
+
+/**
+ * Pedido de pagamento automático do grupo vencido: no máximo UMA vez por
+ * dia, disparado pelo primeiro comando usado no grupo naquele dia.
+ */
+async function noticeExpired(groupId, group, status) {
   const now = Date.now();
 
-  if (now - (group.blockedNoticeAt || 0) < BLOCKED_NOTICE_INTERVAL_MS) return;
+  if (noticedToday(group, now)) return;
 
+  // Marca antes de qualquer await: dois comandos juntos não geram dois avisos.
   group.blockedNoticeAt = now;
   save();
 
-  let priceLine = "";
+  const header =
+    status === "blocked"
+      ? `🔒 *Bot suspenso: mensalidade vencida*\n\n` +
+        `A mensalidade venceu em *${formatDate(group.paidUntil)}* e a carência já acabou. ` +
+        `O bot só volta a funcionar aqui depois do pagamento.`
+      : `⚠️ *Mensalidade do bot vencida*\n\n` +
+        `A mensalidade venceu em *${formatDate(group.paidUntil)}*. ` +
+        `O bot ainda funciona até *${formatDateTime(blockedAt(group))}*; depois disso, para de funcionar aqui.`;
 
   try {
-    const { members } = await groupInfo(groupId);
-    const { price } = priceTier(members);
-    priceLine = `\n💰 Valor: *${formatMoney(price)}* (grupo com ${members} membros).`;
-  } catch {
-    // Sem os dados do grupo o aviso sai sem o valor.
+    await sendPaymentRequest(groupId, group, header);
+  } catch (error) {
+    errorLog(`Não consegui mandar o pedido de pagamento em ${groupId}: ${error.message}`);
   }
-
-  const prefix = getPrefix(groupId);
-
-  await sendToGroup(groupId, {
-    text:
-      `🔒 *Bot suspenso neste grupo*\n\n` +
-      `A mensalidade venceu em ${formatDate(group.paidUntil)}.${priceLine}\n\n` +
-      `Um admin pode mandar *${prefix}pagar* para gerar o Pix. ` +
-      `Assim que o pagamento cair, o bot volta sozinho ✅`,
-  });
 }
 
 /**
  * Diz se a mensagem deve ser ignorada porque o grupo está bloqueado.
  * Passam: o /pagar e o /assinatura, as mensagens do próprio bot e o dono.
+ * Vencido (carência ou bloqueado), o primeiro comando do dia dispara o
+ * pedido de pagamento com o Pix marcando os admins. Só 1x por dia.
  */
 export async function shouldBlockMessage(socket, webMessage) {
   if (!isBillingEnabled()) return false;
@@ -253,8 +312,9 @@ export async function shouldBlockMessage(socket, webMessage) {
   if (!groupId?.endsWith("@g.us") || key.fromMe) return false;
 
   const group = getGroup(groupId);
+  const status = groupStatus(group);
 
-  if (groupStatus(group) !== "blocked") return false;
+  if (status !== "blocked" && status !== "grace") return false;
 
   const command = commandOf(webMessage, groupId);
 
@@ -264,9 +324,12 @@ export async function shouldBlockMessage(socket, webMessage) {
 
   if (await isVipTarget(socket, senderJids)) return false;
 
-  if (command) await noticeBlocked(groupId, group);
+  // Primeiro comando do dia num grupo vencido: pede o pagamento (1x por dia).
+  // Sem await: gerar o Pix leva uns segundos e não pode segurar as mensagens.
+  if (command) noticeExpired(groupId, group, status);
 
-  return true;
+  // Na carência o bot ainda funciona; bloqueado, ignora tudo.
+  return status === "blocked";
 }
 
 // ---------------------------------------------------------------------------
@@ -321,7 +384,43 @@ function pendingChargeOf(groupId, now = Date.now()) {
  * Gera o Pix do grupo (ou devolve o que ainda está valendo, para não
  * espalhar vários QR codes pelo grupo).
  */
+const creatingCharge = new Map();
+
 export async function createPixCharge({ groupId, requestedBy }) {
+  // Vários /pagar ao mesmo tempo esperam o mesmo Pix em vez de criar vários.
+  if (creatingCharge.has(groupId)) return creatingCharge.get(groupId);
+
+  const promise = createPixChargeNow({ groupId, requestedBy });
+  creatingCharge.set(groupId, promise);
+
+  try {
+    return await promise;
+  } finally {
+    creatingCharge.delete(groupId);
+  }
+}
+
+/** Intervalo mínimo para reenviar no grupo o mesmo Pix (anti-spam do /pagar). */
+export const PIX_RESEND_COOLDOWN_MS = 2 * MINUTE;
+
+/**
+ * Reserva o envio do Pix no grupo. Devolve false se o mesmo Pix foi mandado
+ * há menos de PIX_RESEND_COOLDOWN_MS. Marca na hora (antes de enviar), então
+ * vários /pagar juntos mandam o QR uma vez só.
+ */
+export function claimPixSend(id, { force = false } = {}) {
+  const payment = db().payments[id];
+  if (!payment) return true;
+
+  const now = Date.now();
+  if (!force && now - (payment.sentAt || 0) < PIX_RESEND_COOLDOWN_MS) return false;
+
+  payment.sentAt = now;
+  save();
+  return true;
+}
+
+async function createPixChargeNow({ groupId, requestedBy }) {
   if (!isBillingEnabled()) {
     throw new WarningError("A cobrança está desligada no momento: o bot está liberado, não precisa pagar 😉");
   }
@@ -404,6 +503,7 @@ async function confirmPayment(id, payment, data) {
   group.paidUntil = nextPaidUntil(group);
   group.warned = false;
   group.blockedNoticeAt = 0;
+  delete group.zeroedOnJoin;
   save();
 
   infoLog(
@@ -551,6 +651,70 @@ async function registerAllGroups(socket) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Bot adicionado num grupo novo: começa zerado
+// ---------------------------------------------------------------------------
+
+/** Janela em que um grupo recém-registrado ainda conta como "acabou de entrar". */
+const JUST_JOINED_MS = 2 * MINUTE;
+
+const userPart = (jid) => String(jid || "").split("@")[0].split(":")[0];
+
+function isBotJid(socket, jid) {
+  const id = userPart(typeof jid === "string" ? jid : jid?.id || jid?.lid || jid?.phoneNumber);
+  if (!id) return false;
+
+  return [socket.user?.id, socket.user?.lid].some((own) => own && userPart(own) === id);
+}
+
+/**
+ * O bot entrou num grupo pela PRIMEIRA vez: sem dias grátis, bloqueado até
+ * pagar. Avisa os admins (hidetag) e já manda o Pix.
+ *
+ * Só vale com a cobrança ligada. Grupo que o bot já conhecia (saiu e voltou)
+ * mantém os dias que tinha.
+ */
+async function onBotJoinedGroup(groupId) {
+  if (!isBillingEnabled() || !groupId?.endsWith("@g.us")) return;
+
+  const known = !!db().groups[groupId];
+  const group = getGroup(groupId);
+  const now = Date.now();
+
+  // Uma mensagem do grupo pode chegar antes do evento de entrada e já
+  // registrar o grupo: por isso "novo" = desconhecido OU registrado agora há pouco.
+  const isNew = !known || now - group.registeredAt < JUST_JOINED_MS;
+  const paidBefore = Object.values(db().payments).some(
+    (p) => p.groupId === groupId && p.status === "approved",
+  );
+
+  if (!isNew || group.joinedAt || group.exempt || paidBefore) return;
+
+  group.joinedAt = now;
+  group.zeroedOnJoin = true;
+  group.paidUntil = now - SUBSCRIPTION_GRACE_DAYS * DAY - MINUTE;
+  group.warned = true;
+  group.blockedNoticeAt = now; // conta como o pedido de pagamento de hoje
+  save();
+
+  infoLog(`💳 Bot entrou no grupo ${groupId}: começa zerado, aguardando pagamento.`);
+
+  // Dá um tempo para o WhatsApp liberar os dados do grupo recém-entrado.
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+
+  try {
+    await sendPaymentRequest(
+      groupId,
+      group,
+      `👋 *Olá! Sou o bot do grupo.*\n\n` +
+        `Para eu funcionar aqui, é preciso pagar a mensalidade. ` +
+        `Até o pagamento cair, fico desativado neste grupo.`,
+    );
+  } catch (error) {
+    errorLog(`Não consegui mandar a cobrança de entrada em ${groupId}: ${error.message}`);
+  }
+}
+
 /** Liga a mensalidade à conexão atual. Chamar a cada nova conexão. */
 export function connectSubscriptions(socket) {
   currentSocket = socket;
@@ -558,6 +722,25 @@ export function connectSubscriptions(socket) {
   // Sem token não há o que fazer. Com token, os timers rodam e cada ciclo
   // confere se a cobrança está ligada (/cobranca on|off muda na hora).
   if (!isBillingConfigured()) return;
+
+  const joined = (groupId) => {
+    if (socket !== currentSocket) return;
+
+    onBotJoinedGroup(groupId).catch((error) =>
+      errorLog(`Erro na entrada do bot em ${groupId}: ${error.message}`),
+    );
+  };
+
+  // O WhatsApp avisa a entrada de um desses dois jeitos (às vezes dos dois).
+  socket.ev.on("groups.upsert", (groups) => {
+    for (const group of groups || []) joined(group.id);
+  });
+
+  socket.ev.on("group-participants.update", ({ id, participants, action }) => {
+    if (action === "add" && (participants || []).some((p) => isBotJid(socket, p))) {
+      joined(id);
+    }
+  });
 
   socket.ev.on("connection.update", ({ connection }) => {
     if (connection !== "open" || socket !== currentSocket) return;
@@ -592,6 +775,7 @@ export function addDays(groupId, days) {
   group.paidUntil = Math.max(Date.now(), group.paidUntil) + days * DAY;
   group.warned = false;
   group.blockedNoticeAt = 0;
+  delete group.zeroedOnJoin;
   save();
 
   return group;
@@ -610,7 +794,8 @@ export function setBillingEnabled(enabled) {
 
   if (enabled && !settings.enabled) {
     for (const group of Object.values(groups)) {
-      if (!group.exempt && group.paidUntil < now) {
+      // Grupo que entrou zerado continua devendo: não ganha dias grátis.
+      if (!group.exempt && !group.zeroedOnJoin && group.paidUntil < now) {
         group.paidUntil = now + SUBSCRIPTION_DAYS * DAY;
         group.warned = false;
         group.blockedNoticeAt = 0;
@@ -654,34 +839,13 @@ export async function chargeGroupNow(groupId) {
   group.blockedNoticeAt = now; // o aviso de suspenso já vai abaixo
   save();
 
-  const info = await groupInfo(groupId);
-  const { price, label } = priceTier(info.members);
-  const prefix = getPrefix(groupId);
-
-  await sendToGroup(groupId, {
-    text:
-      `🔒 *Bot suspenso: mensalidade em aberto*\n\n` +
-      `👥 O grupo tem *${info.members} membros*, então o valor é *${formatMoney(price)}* (faixa ${label}).\n\n` +
-      `O Pix está logo abaixo. Assim que o pagamento cair, o bot volta sozinho ✅\n` +
-      `Se este Pix expirar, um admin pode mandar *${prefix}pagar* para gerar outro.`,
-    mentions: info.admins,
-  });
-
-  const charge = await createPixCharge({ groupId, requestedBy: "dono" });
-  const image = charge.qrBase64
-    ? Buffer.from(charge.qrBase64, "base64")
-    : await QRCode.toBuffer(charge.qrCode, { width: 480, margin: 2 });
-
-  await sendToGroup(groupId, {
-    image,
-    caption:
-      `💳 *Pix da mensalidade: ${formatMoney(charge.amount)}*\n` +
-      `Pagando agora, fica liberado até *${formatDate(nextPaidUntil(group))}*.\n` +
-      `⏳ Vale até as *${formatTime(charge.expiresAt)}*. Copia e cola na próxima mensagem.`,
-  });
-  await sendToGroup(groupId, { text: charge.qrCode });
-
-  return { members: info.members, price, expiresAt: charge.expiresAt };
+  // Conta como o pedido de pagamento de hoje: o automático só volta amanhã.
+  return sendPaymentRequest(
+    groupId,
+    group,
+    `🔒 *Bot suspenso: mensalidade em aberto*\n\n` +
+      `O bot só volta a funcionar aqui depois do pagamento.`,
+  );
 }
 
 /** Define que faltam exatamente `days` dias (0 = vence agora e entra na carência). */
@@ -691,6 +855,7 @@ export function setRemainingDays(groupId, days) {
   group.paidUntil = Date.now() + days * DAY;
   group.warned = false;
   group.blockedNoticeAt = 0;
+  delete group.zeroedOnJoin;
   save();
 
   return group;
@@ -703,6 +868,7 @@ export function setExempt(groupId, exempt) {
   const group = getGroup(groupId);
 
   group.exempt = exempt;
+  delete group.zeroedOnJoin;
   save();
 
   return group;

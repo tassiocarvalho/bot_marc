@@ -297,8 +297,11 @@ export default {
 
       await sendSuccessReply(
         `*${target.name}* zerado e bloqueado agora (sem carência).\n` +
-          `Mandei no grupo o aviso aos admins e o Pix de ${formatMoney(price)} (${members} membros), ` +
-          `válido até ${formatDateTime(expiresAt)}. Quando pagarem, libera sozinho.`,
+          (expiresAt
+            ? `Mandei no grupo o aviso aos admins e o Pix de ${formatMoney(price)} (${members} membros), ` +
+              `válido até ${formatDateTime(expiresAt)}. Quando pagarem, libera sozinho.`
+            : `Mandei o aviso aos admins (${formatMoney(price)}, ${members} membros), mas o Pix falhou: ` +
+              `eles podem gerar com /pagar.`),
       );
       return;
     }

@@ -8,6 +8,7 @@ import {
   formatTime,
   getGroup,
   groupStatus,
+  claimPixSend,
   isBillingEnabled,
   nextPaidUntil,
   priceTier,
@@ -49,6 +50,15 @@ export default {
     await sendWaitReact();
 
     const charge = await createPixCharge({ groupId: remoteJid, requestedBy: userLid });
+
+    // Mesmo Pix mandado há pouco: não repete o QR, só aponta para ele.
+    if (!claimPixSend(charge.id)) {
+      throw new WarningError(
+        `O Pix já está logo acima ☝️ e vale até as *${formatTime(charge.expiresAt)}*. ` +
+          `Para receber de novo, espere uns minutos.`,
+      );
+    }
+
     const { label } = priceTier(charge.members);
 
     const situation =
