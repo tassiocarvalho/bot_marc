@@ -64,7 +64,9 @@ export default {
     const situation =
       Date.now() <= group.paidUntil
         ? `📅 Liberado até ${formatDate(group.paidUntil)}.`
-        : `📅 Venceu em ${formatDate(group.paidUntil)}.`;
+        : group.zeroedOnJoin
+          ? `📅 Bot ainda não ativado neste grupo.`
+          : `📅 Venceu em ${formatDate(group.paidUntil)}.`;
 
     const caption =
       `💳 *Mensalidade do bot*\n\n` +

@@ -11,7 +11,7 @@
  * O grupo pode ser o número da lista do /grupos ou o ID (com ou sem @g.us).
  * Dentro de um grupo, sem informar qual, vale o próprio grupo.
  *
- * Só o dono usa (pelos VIP_NUMBERS). Fica em member/ porque em owner/ o dono
+ * Só os admins gerais usam (GENERAL_ADMIN_NUMBERS no config). Fica em member/ porque em owner/ o dono
  * de cada grupo também passaria e poderia se liberar sozinho.
  *
  * @author bot_marc
@@ -34,7 +34,7 @@ import {
   setBillingEnabled,
   setRemainingDays,
 } from "../../services/subscription.js";
-import { isVipTarget } from "../../utils/funnyMeter.js";
+import { isGeneralAdmin } from "../../utils/funnyMeter.js";
 
 const STATUS = {
   active: "✅ Pago",
@@ -48,7 +48,7 @@ const MAX_DAYS = 3650;
 async function isOwner(socket, webMessage, userLid) {
   const key = webMessage?.key || {};
 
-  return isVipTarget(
+  return isGeneralAdmin(
     socket,
     [userLid, key.participant, key.participantAlt, key.remoteJid, key.remoteJidAlt].filter(
       (jid) => jid && !String(jid).endsWith("@g.us"),

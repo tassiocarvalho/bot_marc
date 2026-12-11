@@ -136,11 +136,17 @@ export const ONLY_GROUP_ID = "";
 // Use o numero completo com DDI e DDD, so digitos: "5511999999999".
 // Aceita a variavel de ambiente ALLOWED_PRIVATE_NUMBERS (separada por virgula).
 export const ALLOWED_PRIVATE_NUMBERS = (
-  process.env.ALLOWED_PRIVATE_NUMBERS || "5575983258635,5575920019830,5575998670877,557598670877"
+  process.env.ALLOWED_PRIVATE_NUMBERS ||
+  "5575983258635,5575920019830,5575998670877,557598670877,5575991718010,557591718010"
 )
   .split(",")
   .map((numero) => numero.replace(/[^0-9]/g, ""))
   .filter(Boolean);
+
+// Admins gerais do bot: usam o painel do dono no PV (/menuadmin, /grupos,
+// /zerar...), o /divulgar e passam pelo bloqueio da mensalidade.
+// Qualquer formato serve (com ou sem +55, com ou sem o nono dígito).
+export const GENERAL_ADMIN_NUMBERS = ["5575983258635", "5575991718010"];
 
 // Configuração para modo de desenvolvimento
 // mude o valor para ( true ) sem os parênteses

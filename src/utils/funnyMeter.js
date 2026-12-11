@@ -9,7 +9,7 @@
  * @author bot_marc
  */
 import path from "node:path";
-import { ASSETS_DIR, PREFIX } from "../config.js";
+import { ASSETS_DIR, GENERAL_ADMIN_NUMBERS, PREFIX } from "../config.js";
 import { getRandomNumber, numberVariants, onlyNumbers } from "./index.js";
 
 export const FUNNY_DIR = path.resolve(ASSETS_DIR, "images", "funny");
@@ -38,9 +38,9 @@ function withCountryCode(digits) {
 }
 
 /** Todas as formas aceitas (com e sem 55, com e sem o nono dígito). */
-function vipVariants() {
+function vipVariants(numbers = VIP_NUMBERS) {
   return new Set(
-    VIP_NUMBERS.flatMap((number) =>
+    numbers.flatMap((number) =>
       numberVariants(withCountryCode(onlyNumbers(number))),
     ),
   );
@@ -70,8 +70,20 @@ function withTimeout(promise) {
  * pessoa pelo número ou pelo LID, então checa as duas coisas: compara os
  * números direto e, para LIDs, usa o mapeamento LID <-> número do Baileys.
  */
-export async function isVipTarget(socket, jids) {
-  const vip = vipVariants();
+export function isVipTarget(socket, jids) {
+  return matchesNumbers(socket, jids, VIP_NUMBERS);
+}
+
+/**
+ * Admin geral do bot (GENERAL_ADMIN_NUMBERS): painel do dono no PV,
+ * /divulgar e passe livre nos grupos bloqueados pela mensalidade.
+ */
+export function isGeneralAdmin(socket, jids) {
+  return matchesNumbers(socket, jids, GENERAL_ADMIN_NUMBERS);
+}
+
+async function matchesNumbers(socket, jids, numbers) {
+  const vip = vipVariants(numbers);
   const candidates = [...new Set(jids.filter(Boolean).map(String))];
 
   const matchesNumber = (value) =>

@@ -1,7 +1,7 @@
 /**
  * /divulgar: propaganda do bot no grupo, numa mensagem só (no formato de
  * pedido de pagamento de R$ 0,00, que chama mais atenção), marcando todo
- * mundo (hidetag). Comando oculto: não aparece no menu; só o dono e o próprio número do bot usam.
+ * mundo (hidetag). Comando oculto: não aparece no menu; só os admins gerais e o próprio número do bot usam.
  *
  * Fica em member/ com checagem de VIP pelo mesmo motivo do painel do dono:
  * em owner/ o dono de cada grupo também passaria.
@@ -13,7 +13,7 @@ import { BOT_NAME, PREFIX, SUBSCRIPTION_PRICE_TIERS } from "../../config.js";
 import { WarningError } from "../../errors/index.js";
 import { formatMoney, priceTier } from "../../services/subscription.js";
 import { getPrefix } from "../../utils/database.js";
-import { isVipTarget } from "../../utils/funnyMeter.js";
+import { isGeneralAdmin } from "../../utils/funnyMeter.js";
 import { errorLog } from "../../utils/logger.js";
 
 function priceTable() {
@@ -105,7 +105,7 @@ export default {
     // celular/WhatsApp Web do bot, a mensagem chega como "fromMe").
     const isAllowed =
       key.fromMe ||
-      (await isVipTarget(
+      (await isGeneralAdmin(
         socket,
         [userLid, key.participant, key.participantAlt].filter(Boolean),
       ));

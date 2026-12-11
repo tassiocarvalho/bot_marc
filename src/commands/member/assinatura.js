@@ -53,7 +53,9 @@ export default {
       `Situação: *${STATUS_TEXT[status]}*`,
       status === "active"
         ? `Pago até: *${formatDateTime(group.paidUntil)}*`
-        : `Venceu em: *${formatDate(group.paidUntil)}*`,
+        : group.zeroedOnJoin
+          ? `Ainda não ativado: falta o primeiro pagamento.`
+          : `Venceu em: *${formatDate(group.paidUntil)}*`,
     ];
 
     if (status === "grace") {
