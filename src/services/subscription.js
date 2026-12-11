@@ -503,7 +503,6 @@ async function confirmPayment(id, payment, data) {
   group.paidUntil = nextPaidUntil(group);
   group.warned = false;
   group.blockedNoticeAt = 0;
-  delete group.zeroedOnJoin;
   save();
 
   infoLog(
@@ -651,70 +650,6 @@ async function registerAllGroups(socket) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Bot adicionado num grupo novo: começa zerado
-// ---------------------------------------------------------------------------
-
-/** Janela em que um grupo recém-registrado ainda conta como "acabou de entrar". */
-const JUST_JOINED_MS = 2 * MINUTE;
-
-const userPart = (jid) => String(jid || "").split("@")[0].split(":")[0];
-
-function isBotJid(socket, jid) {
-  const id = userPart(typeof jid === "string" ? jid : jid?.id || jid?.lid || jid?.phoneNumber);
-  if (!id) return false;
-
-  return [socket.user?.id, socket.user?.lid].some((own) => own && userPart(own) === id);
-}
-
-/**
- * O bot entrou num grupo pela PRIMEIRA vez: sem dias grátis, bloqueado até
- * pagar. Avisa os admins (hidetag) e já manda o Pix.
- *
- * Só vale com a cobrança ligada. Grupo que o bot já conhecia (saiu e voltou)
- * mantém os dias que tinha.
- */
-async function onBotJoinedGroup(groupId) {
-  if (!isBillingEnabled() || !groupId?.endsWith("@g.us")) return;
-
-  const known = !!db().groups[groupId];
-  const group = getGroup(groupId);
-  const now = Date.now();
-
-  // Uma mensagem do grupo pode chegar antes do evento de entrada e já
-  // registrar o grupo: por isso "novo" = desconhecido OU registrado agora há pouco.
-  const isNew = !known || now - group.registeredAt < JUST_JOINED_MS;
-  const paidBefore = Object.values(db().payments).some(
-    (p) => p.groupId === groupId && p.status === "approved",
-  );
-
-  if (!isNew || group.joinedAt || group.exempt || paidBefore) return;
-
-  group.joinedAt = now;
-  group.zeroedOnJoin = true;
-  group.paidUntil = now - SUBSCRIPTION_GRACE_DAYS * DAY - MINUTE;
-  group.warned = true;
-  group.blockedNoticeAt = now; // conta como o pedido de pagamento de hoje
-  save();
-
-  infoLog(`💳 Bot entrou no grupo ${groupId}: começa zerado, aguardando pagamento.`);
-
-  // Dá um tempo para o WhatsApp liberar os dados do grupo recém-entrado.
-  await new Promise((resolve) => setTimeout(resolve, 3000));
-
-  try {
-    await sendPaymentRequest(
-      groupId,
-      group,
-      `👋 *Olá! Sou o bot do grupo.*\n\n` +
-        `Para eu funcionar aqui, é preciso pagar a mensalidade. ` +
-        `Até o pagamento cair, fico desativado neste grupo.`,
-    );
-  } catch (error) {
-    errorLog(`Não consegui mandar a cobrança de entrada em ${groupId}: ${error.message}`);
-  }
-}
-
 /** Liga a mensalidade à conexão atual. Chamar a cada nova conexão. */
 export function connectSubscriptions(socket) {
   currentSocket = socket;
@@ -722,25 +657,6 @@ export function connectSubscriptions(socket) {
   // Sem token não há o que fazer. Com token, os timers rodam e cada ciclo
   // confere se a cobrança está ligada (/cobranca on|off muda na hora).
   if (!isBillingConfigured()) return;
-
-  const joined = (groupId) => {
-    if (socket !== currentSocket) return;
-
-    onBotJoinedGroup(groupId).catch((error) =>
-      errorLog(`Erro na entrada do bot em ${groupId}: ${error.message}`),
-    );
-  };
-
-  // O WhatsApp avisa a entrada de um desses dois jeitos (às vezes dos dois).
-  socket.ev.on("groups.upsert", (groups) => {
-    for (const group of groups || []) joined(group.id);
-  });
-
-  socket.ev.on("group-participants.update", ({ id, participants, action }) => {
-    if (action === "add" && (participants || []).some((p) => isBotJid(socket, p))) {
-      joined(id);
-    }
-  });
 
   socket.ev.on("connection.update", ({ connection }) => {
     if (connection !== "open" || socket !== currentSocket) return;
@@ -775,7 +691,6 @@ export function addDays(groupId, days) {
   group.paidUntil = Math.max(Date.now(), group.paidUntil) + days * DAY;
   group.warned = false;
   group.blockedNoticeAt = 0;
-  delete group.zeroedOnJoin;
   save();
 
   return group;
@@ -794,8 +709,7 @@ export function setBillingEnabled(enabled) {
 
   if (enabled && !settings.enabled) {
     for (const group of Object.values(groups)) {
-      // Grupo que entrou zerado continua devendo: não ganha dias grátis.
-      if (!group.exempt && !group.zeroedOnJoin && group.paidUntil < now) {
+      if (!group.exempt && group.paidUntil < now) {
         group.paidUntil = now + SUBSCRIPTION_DAYS * DAY;
         group.warned = false;
         group.blockedNoticeAt = 0;
@@ -855,7 +769,6 @@ export function setRemainingDays(groupId, days) {
   group.paidUntil = Date.now() + days * DAY;
   group.warned = false;
   group.blockedNoticeAt = 0;
-  delete group.zeroedOnJoin;
   save();
 
   return group;
@@ -868,7 +781,6 @@ export function setExempt(groupId, exempt) {
   const group = getGroup(groupId);
 
   group.exempt = exempt;
-  delete group.zeroedOnJoin;
   save();
 
   return group;

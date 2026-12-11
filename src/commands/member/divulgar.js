@@ -1,17 +1,20 @@
 /**
- * /divulgar: propaganda do bot no grupo, numa mensagem só, marcando todo
- * mundo (hidetag). Comando oculto: não aparece no menu e só o dono usa.
+ * /divulgar: propaganda do bot no grupo, numa mensagem só (no formato de
+ * pedido de pagamento de R$ 0,00, que chama mais atenção), marcando todo
+ * mundo (hidetag). Comando oculto: não aparece no menu; só o dono e o próprio número do bot usam.
  *
  * Fica em member/ com checagem de VIP pelo mesmo motivo do painel do dono:
  * em owner/ o dono de cada grupo também passaria.
  *
  * @author bot_marc
  */
+import { generateWAMessageFromContent, jidNormalizedUser } from "baileys";
 import { BOT_NAME, PREFIX, SUBSCRIPTION_PRICE_TIERS } from "../../config.js";
 import { WarningError } from "../../errors/index.js";
 import { formatMoney, priceTier } from "../../services/subscription.js";
 import { getPrefix } from "../../utils/database.js";
 import { isVipTarget } from "../../utils/funnyMeter.js";
+import { errorLog } from "../../utils/logger.js";
 
 function priceTable() {
   return SUBSCRIPTION_PRICE_TIERS.map((tier, index) => {
@@ -58,9 +61,38 @@ function promoText(prefix, members) {
   );
 }
 
+/**
+ * Manda o texto no formato de "pedido de pagamento" de R$ 0,00 (não cobra
+ * nada, só chama atenção), marcando todo mundo (hidetag).
+ */
+async function sendAsPaymentRequest(socket, remoteJid, text, mentions) {
+  const content = {
+    requestPaymentMessage: {
+      noteMessage: {
+        extendedTextMessage: {
+          text,
+          contextInfo: { mentionedJid: mentions },
+        },
+      },
+      currencyCodeIso4217: "BRL",
+      amount1000: 0,
+      requestFrom: jidNormalizedUser(socket.user.id),
+      expiryTimestamp: Math.floor(Date.now() / 1000) + 24 * 60 * 60,
+    },
+  };
+
+  const waMessage = generateWAMessageFromContent(remoteJid, content, {
+    userJid: socket.user.id,
+  });
+
+  await socket.relayMessage(remoteJid, waMessage.message, {
+    messageId: waMessage.key.id,
+  });
+}
+
 export default {
   name: "divulgar",
-  description: "Divulga o bot no grupo marcando todos (oculto, só o dono).",
+  description: "Divulga o bot no grupo marcando todos (oculto: dono e o número do bot).",
   commands: ["divulgar"],
   usage: `${PREFIX}divulgar`,
   /**
@@ -68,24 +100,34 @@ export default {
    */
   handle: async ({ isGroup, remoteJid, socket, userLid, webMessage, sendReact }) => {
     const key = webMessage?.key || {};
-    const isOwner = await isVipTarget(
-      socket,
-      [userLid, key.participant, key.participantAlt].filter(Boolean),
-    );
 
-    // Oculto: para quem não é o dono, faz de conta que o comando não existe.
-    if (!isOwner) return;
+    // Pode usar: o dono (VIP) ou o próprio número do bot (digitado no
+    // celular/WhatsApp Web do bot, a mensagem chega como "fromMe").
+    const isAllowed =
+      key.fromMe ||
+      (await isVipTarget(
+        socket,
+        [userLid, key.participant, key.participantAlt].filter(Boolean),
+      ));
+
+    // Oculto: para quem não pode, faz de conta que o comando não existe.
+    if (!isAllowed) return;
 
     if (!isGroup) {
       throw new WarningError("Use o /divulgar dentro do grupo onde quer divulgar o bot.");
     }
 
     const { participants } = await socket.groupMetadata(remoteJid);
+    const text = promoText(getPrefix(remoteJid), participants.length);
+    const mentions = participants.map(({ id }) => id);
 
-    await socket.sendMessage(remoteJid, {
-      text: promoText(getPrefix(remoteJid), participants.length),
-      mentions: participants.map(({ id }) => id),
-    });
+    try {
+      await sendAsPaymentRequest(socket, remoteJid, text, mentions);
+    } catch (error) {
+      // Se o WhatsApp recusar o formato de pagamento, vai como texto normal.
+      errorLog(`/divulgar: pedido de pagamento falhou (${error.message}), mandando como texto.`);
+      await socket.sendMessage(remoteJid, { text, mentions });
+    }
 
     await sendReact("📢");
   },
