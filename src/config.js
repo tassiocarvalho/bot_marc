@@ -70,6 +70,36 @@ export const YTDLP_PROXY = process.env.YTDLP_PROXY || "";
 export const YTDLP_FALLBACK_PROXY =
   process.env.YTDLP_FALLBACK_PROXY ?? "socks5://127.0.0.1:40000";
 
+// ---------------------------------------------------------------------------
+// Mensalidade dos grupos (Pix pelo Mercado Pago)
+//
+// Só liga quando MERCADO_PAGO_ACCESS_TOKEN está definido (variável de
+// ambiente, NUNCA no git). Sem token, nenhum grupo é cobrado nem bloqueado.
+// ---------------------------------------------------------------------------
+export const MERCADO_PAGO_ACCESS_TOKEN =
+  process.env.MERCADO_PAGO_ACCESS_TOKEN || "";
+
+// O Mercado Pago exige um e-mail de pagador na cobrança Pix.
+export const MERCADO_PAGO_PAYER_EMAIL =
+  process.env.MERCADO_PAGO_PAYER_EMAIL || "pagador@example.com";
+
+// Dias liberados por pagamento (e no primeiro registro do grupo).
+export const SUBSCRIPTION_DAYS = 30;
+
+// Dias que o bot continua funcionando depois de vencer.
+export const SUBSCRIPTION_GRACE_DAYS = 1;
+
+// Validade do QR code do Pix.
+export const PIX_EXPIRATION_MINUTES = 30;
+
+// Preço pela quantidade de membros: a primeira faixa em que o grupo cabe.
+export const SUBSCRIPTION_PRICE_TIERS = [
+  { maxMembers: 50, price: 10 },
+  { maxMembers: 300, price: 15 },
+  { maxMembers: 600, price: 20 },
+  { maxMembers: Infinity, price: 25 },
+];
+
 // cookies.txt de uma conta do Instagram (de preferencia uma conta secundaria)
 // para o /insta. O Instagram costuma pedir login quando o acesso vem de
 // servidor (EC2). Vazio = usa o YTDLP_COOKIES_FILE, se houver, ou tenta sem

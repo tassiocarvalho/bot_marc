@@ -12,6 +12,7 @@ import {
 } from "../utils/database.js";
 import { extractUserLid, onlyNumbers } from "../utils/index.js";
 import { errorLog } from "../utils/logger.js";
+import { isGroupBlocked } from "../services/subscription.js";
 
 export async function onGroupParticipantsUpdate({
   data,
@@ -24,7 +25,7 @@ export async function onGroupParticipantsUpdate({
       return;
     }
 
-    if (!isActiveGroup(remoteJid)) {
+    if (!isActiveGroup(remoteJid) || isGroupBlocked(remoteJid)) {
       return;
     }
 

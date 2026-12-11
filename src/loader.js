@@ -9,12 +9,15 @@
 import { onCall } from "./middlewares/onCall.js";
 import { onMessagesUpsert } from "./middlewares/onMesssagesUpsert.js";
 import { connectDownloadQueue } from "./services/download-queue.js";
+import { connectSubscriptions } from "./services/subscription.js";
 import { badMacHandler } from "./utils/badMacHandler.js";
 import { getDownloadQueue, saveDownloadQueue } from "./utils/database.js";
 import { loadCommonFunctions } from "./utils/loadCommonFunctions.js";
 import { errorLog } from "./utils/logger.js";
 
 export function load(socket) {
+  connectSubscriptions(socket);
+
   connectDownloadQueue({
     socket,
     createProps: (currentSocket, webMessage) =>

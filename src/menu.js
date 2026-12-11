@@ -79,10 +79,12 @@ export function menuMessage(groupJid) {
 ╭━━⪩ PRINCIPAL ⪨━━
 ▢
 ▢ • ${prefix}cep
+▢ • ${prefix}assinatura 💳
 ▢ • ${prefix}exemplos-de-mensagens
 ▢ • ${prefix}fake-chat
 ▢ • ${prefix}fsom 🔊
 ▢ • ${prefix}info
+▢ • ${prefix}pagar 💳
 ▢ • ${prefix}meu-lid
 ▢ • ${prefix}perfil
 ▢ • ${prefix}ping

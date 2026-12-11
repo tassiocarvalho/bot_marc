@@ -26,3 +26,7 @@ database/tic-tac-toe-ranking.json
 
 # Capturas do navegador (Playwright MCP)
 .playwright-mcp/
+
+# Mensalidades e cobranças Pix (dados de pagamento)
+database/subscriptions.json
+database/subscriptions.json.tmp

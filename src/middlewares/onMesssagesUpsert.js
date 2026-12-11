@@ -19,6 +19,7 @@ import {
 import { loadCommonFunctions } from "../utils/loadCommonFunctions.js";
 import { errorLog, infoLog } from "../utils/logger.js";
 import { handleRpsPrivateMessage } from "../services/rock-paper-scissors.js";
+import { shouldBlockMessage } from "../services/subscription.js";
 import { customMiddleware } from "./customMiddleware.js";
 import { messageHandler } from "./messageHandler.js";
 import { recordMessageEnvelope } from "../utils/messageEnvelopeRegistry.js";
@@ -116,6 +117,12 @@ export async function onMessagesUpsert({ socket, messages, startProcess }) {
       // para corroborar marcações de pagamento e impedir forja (banir inocente).
       if (emGrupo) {
         recordMessageEnvelope(webMessage, hasPaymentMessage(webMessage));
+      }
+
+      // Mensalidade vencida (passada a carência): o bot ignora tudo no
+      // grupo, menos o /pagar e o /assinatura.
+      if (emGrupo && (await shouldBlockMessage(socket, webMessage))) {
+        continue;
       }
 
       if (webMessage?.message) {
