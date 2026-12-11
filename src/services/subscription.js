@@ -17,6 +17,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import QRCode from "qrcode";
 import {
   DATABASE_DIR,
   MERCADO_PAGO_ACCESS_TOKEN,
@@ -626,6 +627,61 @@ export function setBillingEnabled(enabled) {
   }
 
   return { renewed };
+}
+
+/**
+ * Cobra o grupo AGORA, sem carência: tira a isenção, bloqueia na hora,
+ * avisa os admins (hidetag) e já manda o Pix no grupo.
+ */
+export async function chargeGroupNow(groupId) {
+  if (!isBillingEnabled()) {
+    throw new WarningError(
+      "A cobrança está desligada. Ligue com /cobranca on antes de cobrar um grupo.",
+    );
+  }
+
+  if (!currentSocket) {
+    throw new WarningError("O bot está reconectando. Tente de novo em instantes.");
+  }
+
+  const group = getGroup(groupId);
+  const now = Date.now();
+
+  // Vencido há mais que a carência = bloqueado já.
+  group.exempt = false;
+  group.paidUntil = now - SUBSCRIPTION_GRACE_DAYS * DAY - MINUTE;
+  group.warned = true;
+  group.blockedNoticeAt = now; // o aviso de suspenso já vai abaixo
+  save();
+
+  const info = await groupInfo(groupId);
+  const { price, label } = priceTier(info.members);
+  const prefix = getPrefix(groupId);
+
+  await sendToGroup(groupId, {
+    text:
+      `🔒 *Bot suspenso: mensalidade em aberto*\n\n` +
+      `👥 O grupo tem *${info.members} membros*, então o valor é *${formatMoney(price)}* (faixa ${label}).\n\n` +
+      `O Pix está logo abaixo. Assim que o pagamento cair, o bot volta sozinho ✅\n` +
+      `Se este Pix expirar, um admin pode mandar *${prefix}pagar* para gerar outro.`,
+    mentions: info.admins,
+  });
+
+  const charge = await createPixCharge({ groupId, requestedBy: "dono" });
+  const image = charge.qrBase64
+    ? Buffer.from(charge.qrBase64, "base64")
+    : await QRCode.toBuffer(charge.qrCode, { width: 480, margin: 2 });
+
+  await sendToGroup(groupId, {
+    image,
+    caption:
+      `💳 *Pix da mensalidade: ${formatMoney(charge.amount)}*\n` +
+      `Pagando agora, fica liberado até *${formatDate(nextPaidUntil(group))}*.\n` +
+      `⏳ Vale até as *${formatTime(charge.expiresAt)}*. Copia e cola na próxima mensagem.`,
+  });
+  await sendToGroup(groupId, { text: charge.qrCode });
+
+  return { members: info.members, price, expiresAt: charge.expiresAt };
 }
 
 /** Define que faltam exatamente `days` dias (0 = vence agora e entra na carência). */

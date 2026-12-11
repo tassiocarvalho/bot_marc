@@ -20,6 +20,7 @@ import { PREFIX, SUBSCRIPTION_DAYS } from "../../config.js";
 import { InvalidParameterError, WarningError } from "../../errors/index.js";
 import {
   addDays,
+  chargeGroupNow,
   daysLeft,
   formatDate,
   formatDateTime,
@@ -126,6 +127,7 @@ function adminMenu() {
     `*Por grupo* (número do ${p}grupos ou o ID)`,
     `▢ ${p}isentar 1 — grupo 1 sem cobrança, liberado sempre`,
     `▢ ${p}cobrar 1 — grupo 1 volta a ser cobrado`,
+    `▢ ${p}zerar 1 — cobra AGORA: bloqueia sem carência e manda o Pix no grupo`,
     `▢ ${p}liberar 1 30 — soma 30 dias`,
     `▢ ${p}dias 1 15 — define que faltam 15 dias (0 = vence agora)`,
     ``,
@@ -178,6 +180,8 @@ export default {
     "cobrar",
     "liberar",
     "dias",
+    "zerar",
+    "cobrarja",
   ],
   usage: `${PREFIX}menuadmin (no privado)`,
   /**
@@ -284,6 +288,17 @@ export default {
           (status === "exempt" ? "" : `Pago até: ${formatDateTime(data.paidUntil)}\n`) +
           `Registrado em: ${formatDate(data.registeredAt)}` +
           billingNote,
+      );
+      return;
+    }
+
+    if (command === "zerar" || command === "cobrarja") {
+      const { members, price, expiresAt } = await chargeGroupNow(target.id);
+
+      await sendSuccessReply(
+        `*${target.name}* zerado e bloqueado agora (sem carência).\n` +
+          `Mandei no grupo o aviso aos admins e o Pix de ${formatMoney(price)} (${members} membros), ` +
+          `válido até ${formatDateTime(expiresAt)}. Quando pagarem, libera sozinho.`,
       );
       return;
     }
