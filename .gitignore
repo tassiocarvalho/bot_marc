@@ -23,3 +23,6 @@ assets/auth/baileys.bak-*/
 bot.log
 database/hangman-ranking.json
 database/tic-tac-toe-ranking.json
+
+# Capturas do navegador (Playwright MCP)
+.playwright-mcp/

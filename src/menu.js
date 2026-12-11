@@ -116,6 +116,7 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}dado
 ▢ • ${prefix}dama ♟️
 ▢ • ${prefix}forca 🪢
+▢ • ${prefix}fuzilar 🪖
 ▢ • ${prefix}gay 🏳️‍🌈
 ▢ • ${prefix}jantar
 ▢ • ${prefix}lesbica 👭
