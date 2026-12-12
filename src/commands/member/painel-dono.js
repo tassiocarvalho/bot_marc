@@ -131,6 +131,9 @@ function adminMenu() {
     `▢ ${p}liberar 1 30 — soma 30 dias`,
     `▢ ${p}dias 1 15 — define que faltam 15 dias (0 = vence agora)`,
     ``,
+    `*Bot*`,
+    `▢ ${p}get-group-id — mostra o ID do grupo (use dentro do grupo)`,
+    ``,
     `_Dentro de um grupo, ${p}isentar, ${p}cobrar, ${p}liberar 30 e ${p}dias 15 sem o número valem para aquele grupo._`,
   ].join("\n");
 }

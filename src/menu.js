@@ -23,18 +23,6 @@ export function menuMessage(groupJid) {
 ▢
 ╰━━─「🪐」─━━
 
-╭━━⪩ DONO ⪨━━
-▢
-▢ • ${prefix}exec
-▢ • ${prefix}get-group-id
-▢ • ${prefix}off
-▢ • ${prefix}on
-▢ • ${prefix}set-menu-image
-▢ • ${prefix}set-prefix
-▢ • ${prefix}set-spider-api-token
-▢
-╰━━─「🌌」─━━
-
 ╭━━⪩ ADMINS ⪨━━
 ▢
 ▢ • ${prefix}abrir
@@ -64,11 +52,15 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}link-grupo
 ▢ • ${prefix}list-auto-responder
 ▢ • ${prefix}mute
+▢ • ${prefix}off
+▢ • ${prefix}on
 ▢ • ${prefix}only-admin (1/0)
 ▢ • ${prefix}promover
 ▢ • ${prefix}rebaixar
 ▢ • ${prefix}revelar
 ▢ • ${prefix}saldo
+▢ • ${prefix}set-menu-image
+▢ • ${prefix}set-prefix
 ▢ • ${prefix}set-proxy
 ▢ • ${prefix}statusgrupo
 ▢ • ${prefix}unmute

@@ -1,6 +1,6 @@
-import path from "node:path";
-import { ASSETS_DIR, PREFIX } from "../../config.js";
+import { PREFIX } from "../../config.js";
 import { menuMessage } from "../../menu.js";
+import { menuImageFor } from "../../utils/menuImage.js";
 
 export default {
   name: "menu",
@@ -19,7 +19,7 @@ export default {
     await sendSuccessReact();
 
     await sendImageFromFile(
-      path.join(ASSETS_DIR, "images", "bot_marc.png"),
+      menuImageFor(remoteJid),
       `\n\n${menuMessage(remoteJid)}`,
     );
   },
