@@ -155,3 +155,15 @@ export const DEVELOPER_MODE = false;
 
 // Chave da OpenAI para o comando de suporte
 export const OPENAI_API_KEY = "";
+
+// Chave da API do Gemini (Google AI Studio) usada pelo /figia, que gera
+// figurinhas com o Nano Banana. Vem do env do servidor: nunca commite a chave.
+export const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
+
+// Modelo de imagem do Gemini (Nano Banana 2 por padrão).
+export const GEMINI_IMAGE_MODEL =
+  process.env.GEMINI_IMAGE_MODEL || "gemini-3.1-flash-image";
+
+// Cada figurinha de IA custa na API do Gemini: limite por grupo por dia.
+export const AI_STICKER_DAILY_LIMIT_PER_GROUP =
+  Number(process.env.AI_STICKER_DAILY_LIMIT_PER_GROUP) || 30;

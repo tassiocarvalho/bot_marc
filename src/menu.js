@@ -83,6 +83,7 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}exemplos-de-mensagens
 ▢ • ${prefix}fake-chat
 ▢ • ${prefix}fsom 🔊
+▢ • ${prefix}figia 🎨
 ▢ • ${prefix}info
 ▢ • ${prefix}pagar 💳
 ▢ • ${prefix}meu-lid

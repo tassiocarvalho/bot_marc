@@ -26,7 +26,7 @@ pagamento e se libera sozinho.
 
 | | |
 |---|---|
-| 🎨 **Figurinhas** | Foto, vídeo ou GIF vira figurinha na hora. Com o `/fsom`, a figurinha sai **com som**. |
+| 🎨 **Figurinhas** | Foto, vídeo ou GIF vira figurinha na hora. Com o `/fsom`, a figurinha sai **com som**. Com o `/figia`, a IA do Gemini desenha a figurinha do zero ou edita a sua foto. |
 | 💳 **Mensalidade por Pix** | Preço pela quantidade de membros, QR code na hora e liberação automática quando o pagamento cai. |
 | 🛡️ **Segurança do grupo** | Anti-link, anti-mídia, anti-pagamento falso, advertência, ban, mute, boas-vindas e mensagens agendadas. |
 | 🎮 **Jogos** | Forca com mais de mil palavras, jogo da velha, dama, pedra-papel-tesoura, pescaria e pet virtual. |
@@ -127,6 +127,7 @@ O grupo pode ser o número da lista do `/grupos` ou o ID (com ou sem `@g.us`).
 |---|---|
 | `/sticker` | Foto, vídeo ou GIF vira figurinha |
 | `/fsom` | Figurinha **com som** a partir de um vídeo |
+| `/figia` | Figurinha feita por **IA (Gemini)**: descreva o desenho, ou marque uma foto para virar cartoon ou ser editada (`/figia coloca uma coroa`) |
 | `/attp`, `/brat` | Figurinha só com texto * |
 | `/rename` | Muda o nome e o autor da figurinha |
 | `/to-gif`, `/to-image`, `/to-mp3` | Converte figurinha e vídeo |
@@ -270,6 +271,9 @@ A sessão fica salva em `assets/auth/`. Para desconectar e parear de novo:
 | `MERCADO_PAGO_ACCESS_TOKEN` | Access Token de **produção** do Mercado Pago. Sem ele, a mensalidade fica desligada |
 | `MERCADO_PAGO_PAYER_EMAIL` | E-mail genérico do pagador nas cobranças |
 | `ALLOWED_PRIVATE_NUMBERS` | Números que podem falar com o bot no privado (separados por vírgula) |
+| `GEMINI_API_KEY` | Chave da API do Gemini (Google AI Studio) para o `/figia`. Sem ela, o comando avisa que não está configurado |
+| `GEMINI_IMAGE_MODEL` | Modelo de imagem (padrão: `gemini-3.1-flash-image`, o Nano Banana 2) |
+| `AI_STICKER_DAILY_LIMIT_PER_GROUP` | Quantas figurinhas de IA cada grupo pode criar por dia (padrão: 30) |
 | `YTDLP_FALLBACK_PROXY` | Proxy de reserva do YouTube (padrão: WARP em `socks5://127.0.0.1:40000`; `off` desliga) |
 | `YTDLP_COOKIES_FILE`, `INSTAGRAM_COOKIES_FILE`, `TIKTOK_COOKIES_FILE`, `X_COOKIES_FILE` | Cookies opcionais para os downloads |
 
