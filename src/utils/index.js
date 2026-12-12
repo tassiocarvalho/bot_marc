@@ -155,10 +155,15 @@ export function isGroup(remoteJid) {
  * @returns {string[]}
  */
 export function numberVariants(numero) {
-  const limpo = onlyNumbers(String(numero || ""));
+  let limpo = onlyNumbers(String(numero || ""));
 
   if (!limpo) {
     return [];
+  }
+
+  // Sem DDI (DDD + 8 ou 9 digitos): assume Brasil e poe o 55 na frente.
+  if (limpo.length === 10 || limpo.length === 11) {
+    limpo = `55${limpo}`;
   }
 
   const variantes = new Set([limpo]);
