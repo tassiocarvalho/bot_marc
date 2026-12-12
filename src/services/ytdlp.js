@@ -725,15 +725,19 @@ function socialError(site, details) {
 
 const WHATSAPP_MAX_SIDE = 1280;
 
-function runFfmpegTool(command, args) {
+function runFfmpegTool(command, args, timeout = TIMEOUT_IN_MILLISECONDS) {
   return new Promise((resolve, reject) => {
     execFile(
       command,
       args,
-      { timeout: TIMEOUT_IN_MILLISECONDS, maxBuffer: MAX_BUFFER_IN_BYTES, windowsHide: true },
+      { timeout, maxBuffer: MAX_BUFFER_IN_BYTES, windowsHide: true },
       (error, stdout, stderr) => {
         if (error) {
-          errorLog(`${command} falhou: ${(stderr || error.message || "").trim()}`);
+          errorLog(
+            error.killed
+              ? `${command} passou de ${timeout / 1000}s e foi cancelado.`
+              : `${command} falhou: ${(stderr || error.message || "").trim()}`,
+          );
           reject(error);
           return;
         }
@@ -783,6 +787,10 @@ async function isWhatsAppFriendly(filePath) {
   }
 }
 
+// O servidor é fraco (2 núcleos): uma conversão longa segura a fila de
+// downloads de todo mundo. Passou disso, cancela e libera a fila.
+const CONVERT_TIMEOUT_MS = 2 * 60 * 1000;
+
 /** Converte para H.264/AAC num mp4 que o WhatsApp aceita. */
 async function convertForWhatsApp(inputPath, outputPath) {
   await runFfmpegTool("ffmpeg", [
@@ -819,7 +827,7 @@ async function convertForWhatsApp(inputPath, outputPath) {
     "-movflags",
     "+faststart",
     outputPath,
-  ]);
+  ], CONVERT_TIMEOUT_MS);
 }
 
 /**
@@ -833,8 +841,15 @@ async function ensureWhatsAppVideo(downloadedPath, convertedPath) {
 
   try {
     await convertForWhatsApp(downloadedPath, convertedPath);
-  } catch {
+  } catch (error) {
     fs.rmSync(convertedPath, { force: true });
+
+    if (error.killed) {
+      throw new WarningError(
+        "O vídeo é pesado demais: a conversão passou de 2 minutos e foi cancelada. Tente um vídeo mais curto.",
+      );
+    }
+
     throw new Error("Baixei o vídeo, mas não consegui converter para o WhatsApp.");
   } finally {
     fs.rmSync(downloadedPath, { force: true });
@@ -957,13 +972,38 @@ const FALLBACK_MAX_BYTES = 64 * 1024 * 1024;
 const FALLBACK_TIMEOUT_MS = 120_000;
 
 /**
- * Plano B do /x: o api.fxtwitter.com (serviço gratuito que lê posts do X)
- * devolve o link direto do mp4. Ajuda quando o X esconde o vídeo do yt-dlp
- * sem login, o que acontece bastante com IP de servidor (EC2).
+ * Caminho principal do /x: o api.fxtwitter.com (serviço gratuito que lê
+ * posts do X) devolve o link direto do mp4. É bem mais rápido que o yt-dlp
+ * e não sofre com o X escondendo o vídeo de IP de servidor (EC2).
  * Pega o primeiro vídeo do post ou, se não houver, o do post citado.
  *
  * @returns {Promise<string | null>} caminho do mp4, ou null se não achou vídeo
  */
+/**
+ * O `url` do fxtwitter é a maior qualidade (muitas vezes 1080p a 10 Mbps),
+ * pesada demais para converter neste servidor. Entre as variantes mp4, pega
+ * a maior que caiba em WHATSAPP_MAX_SIDE (o X já serve em H.264, então quase
+ * sempre dispensa conversão); sem nenhuma que caiba, a menor.
+ */
+function pickFxTwitterVariant(video) {
+  if (!video) return null;
+
+  const variants = (video.variants || [])
+    .filter((variant) => variant?.content_type === "video/mp4" && variant.url)
+    .map((variant) => {
+      const [, width, height] = variant.url.match(/\/(\d+)x(\d+)\//) || [];
+
+      return { ...variant, side: Math.max(Number(width) || 0, Number(height) || 0) };
+    })
+    .sort((a, b) => (a.bitrate || 0) - (b.bitrate || 0));
+
+  const fitting = variants.filter(
+    (variant) => variant.side && variant.side <= WHATSAPP_MAX_SIDE,
+  );
+
+  return (fitting.at(-1) || variants[0] || video).url;
+}
+
 async function downloadXViaFxTwitter(url) {
   const id = url.match(/\/status\/(\d+)/)?.[1];
 
@@ -981,7 +1021,7 @@ async function downloadXViaFxTwitter(url) {
     ...(tweet?.media?.videos || []),
     ...(tweet?.quote?.media?.videos || []),
   ];
-  const videoUrl = videos.find((video) => video?.url)?.url;
+  const videoUrl = pickFxTwitterVariant(videos.find((video) => video?.url));
 
   if (!videoUrl || !/^https:\/\/video\.twimg\.com\//.test(videoUrl)) {
     return null;
@@ -1012,32 +1052,29 @@ async function downloadXViaFxTwitter(url) {
 }
 
 /**
- * /x: tenta o yt-dlp e, se falhar, o fxtwitter. "Sem vídeo" do yt-dlp não é
- * confiável no X (sem login ele às vezes não enxerga o vídeo), então só vira
- * resposta depois do plano B também não achar nada.
+ * /x: tenta primeiro o fxtwitter (rápido) e, se ele falhar ou não achar
+ * vídeo, o yt-dlp. "Sem vídeo" só vira resposta quando os dois concordam.
  *
  * @param {string} url link validado por parseXUrl
  */
 export async function downloadFromX(url) {
+  let fxFailed = false;
+
+  try {
+    const filePath = await downloadXViaFxTwitter(url);
+
+    if (filePath) return filePath;
+  } catch (error) {
+    if (error instanceof WarningError) throw error;
+
+    fxFailed = true;
+    errorLog(`fxtwitter falhou, tentando o yt-dlp: ${error.message}`);
+  }
+
   try {
     return await downloadSocialVideo("x", url);
   } catch (ytDlpError) {
-    errorLog(`yt-dlp não baixou o post do X, tentando o fxtwitter: ${ytDlpError.message}`);
-
-    let fallbackError = null;
-
-    try {
-      const filePath = await downloadXViaFxTwitter(url);
-
-      if (filePath) return filePath;
-    } catch (error) {
-      if (error instanceof WarningError) throw error;
-
-      fallbackError = error;
-      errorLog(`fxtwitter também falhou: ${error.message}`);
-    }
-
-    if (!fallbackError && /não tem vídeo/.test(ytDlpError.message)) {
+    if (!fxFailed && /não tem vídeo/.test(ytDlpError.message)) {
       throw new WarningError(
         "Não achei vídeo nesse post. Se ele tem vídeo, pode ser conteúdo sensível ou de conta protegida, que o X só libera com login (X_COOKIES_FILE).",
       );
