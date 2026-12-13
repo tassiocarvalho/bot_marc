@@ -1,7 +1,16 @@
+/**
+ * Baixa vídeo do Facebook com o yt-dlp, de graça, sem API paga.
+ *
+ * @author bot_marc
+ */
 import { PREFIX } from "../../../config.js";
 import { InvalidParameterError, WarningError } from "../../../errors/index.js";
-import { facebook } from "../../../services/spider-x-api.js";
-import { errorLog } from "../../../utils/logger.js";
+import { withDownloadQueue } from "../../../services/download-queue.js";
+import {
+  downloadFromFacebook,
+  parseFacebookUrl,
+} from "../../../services/ytdlp.js";
+import { removeFileIfExists } from "../../../utils/index.js";
 
 export default {
   name: "facebook",
@@ -11,8 +20,8 @@ export default {
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({
-    sendVideoFromURL,
+  handle: withDownloadQueue("facebook", async ({
+    sendVideoFromFile,
     fullArgs,
     sendWaitReact,
     sendSuccessReact,
@@ -20,30 +29,34 @@ export default {
   }) => {
     if (!fullArgs.length) {
       throw new InvalidParameterError(
-        "Você precisa enviar uma URL do Facebook!",
+        "Você precisa enviar o link de um vídeo do Facebook!",
       );
+    }
+
+    const url = parseFacebookUrl(fullArgs);
+
+    if (!url) {
+      throw new WarningError("Esse link não é do Facebook!");
     }
 
     await sendWaitReact();
 
-    if (!fullArgs.includes("facebook.com") && !fullArgs.includes("fb.watch")) {
-      throw new WarningError("O link não é do Facebook!");
-    }
+    let filePath = null;
 
     try {
-      const data = await facebook(fullArgs);
-
-      if (!data || !data.url) {
-        await sendErrorReply("Nenhum resultado encontrado!");
-        return;
-      }
+      filePath = await downloadFromFacebook(url);
 
       await sendSuccessReact();
 
-      await sendVideoFromURL(data.url);
+      await sendVideoFromFile(filePath);
     } catch (error) {
-      errorLog(JSON.stringify(error, null, 2));
+      if (error instanceof WarningError) {
+        throw error;
+      }
+
       await sendErrorReply(error.message);
+    } finally {
+      removeFileIfExists(filePath);
     }
-  },
+  }),
 };

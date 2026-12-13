@@ -45,6 +45,43 @@ const isClientError = (details) =>
     details,
   );
 
+// Conteúdo privado/restrito (conta fechada, vídeo privado, +18, só membros,
+// pede login). Não adianta repetir nem trocar de rota: o usuário só fica
+// sabendo que não tem como. Fica fora daqui o "Sign in to confirm you're
+// not a bot" do YouTube, que é bloqueio de IP e tem solução (WARP).
+export const PRIVATE_CONTENT_MESSAGE =
+  "🔒 Esse vídeo é privado ou restrito (só abre com login), não tem como baixar!";
+
+// +18 não é barrado pelo bot: tudo que o site entregar sem login baixa
+// normal. Este aviso só aparece quando o próprio site recusa por idade.
+export const ADULT_CONTENT_MESSAGE =
+  "🔞 Esse vídeo é +18 e o site só libera para quem está logado, não tem como baixar!";
+
+const ADULT_PATTERN =
+  /age.?restricted|confirm your age|inappropriate for some users|NSFW|sensitive (?:content|media)|adult content|not be comfortable for some audiences|\b18\+/i;
+
+const PRIVATE_PATTERN =
+  /private (?:video|account|post|tweet|content)|video is private|is a private|account is private|protected (?:tweet|account|post)|members.only|join this channel|login required|requires? (?:a )?log.?in|(?:must|need to) (?:be )?log(?:ged)? ?in|only available for registered users|empty media response|checkpoint|HTTP Error 401/i;
+
+const isAdultContent = (details) => ADULT_PATTERN.test(details || "");
+const isPrivateContent = (details) => PRIVATE_PATTERN.test(details || "");
+
+/** Aviso de +18 ou de privado, ou null se o erro for de outro tipo. */
+function restrictedContentError(details) {
+  const message = isAdultContent(details)
+    ? ADULT_CONTENT_MESSAGE
+    : isPrivateContent(details)
+      ? PRIVATE_CONTENT_MESSAGE
+      : null;
+
+  if (!message) return null;
+
+  const error = new WarningError(message);
+  error.details = details;
+
+  return error;
+}
+
 function buildError(message, details) {
   const error = new Error(message);
 
@@ -278,6 +315,13 @@ function execYtDlp(rawArgs) {
                 details,
               ),
             );
+            return;
+          }
+
+          const restrictedError = restrictedContentError(details);
+
+          if (restrictedError) {
+            reject(restrictedError);
             return;
           }
 
@@ -632,6 +676,34 @@ export function parseXUrl(input) {
 
 const TIKTOK_HOST = /^(?:[\w-]+\.)?tiktok\.com$/i;
 
+const FACEBOOK_HOST = /^(?:(?:www|m|web|mbasic)\.)?(?:facebook\.com|fb\.watch|fb\.com)$/i;
+
+/**
+ * Valida um link do Facebook (reel, watch, vídeo, share ou fb.watch) e
+ * devolve ele sem parâmetros de rastreio. Do /watch?v= guarda só o "v".
+ *
+ * @param {string} input
+ * @returns {string | null}
+ */
+export function parseFacebookUrl(input) {
+  const link = String(input || "").trim().split(/\s+/)[0];
+
+  try {
+    const url = new URL(/^https?:/i.test(link) ? link : `https://${link}`);
+
+    if (!FACEBOOK_HOST.test(url.hostname) || url.pathname.length < 2) {
+      return null;
+    }
+
+    const host = /fb\.watch$/i.test(url.hostname) ? "fb.watch" : "www.facebook.com";
+    const videoId = url.searchParams.get("v");
+
+    return `https://${host}${url.pathname}${videoId ? `?v=${encodeURIComponent(videoId)}` : ""}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Valida um link do TikTok (vídeo ou link curto vm./vt.tiktok.com) e
  * devolve ele sem os parâmetros de rastreio.
@@ -674,6 +746,10 @@ const SOCIAL_SITES = {
     label: "TikTok",
     cookies: () => TIKTOK_COOKIES_FILE || YTDLP_COOKIES_FILE,
     cookiesSetting: "TIKTOK_COOKIES_FILE",
+  },  facebook: {
+    label: "Facebook",
+    cookies: () => YTDLP_COOKIES_FILE,
+    cookiesSetting: "YTDLP_COOKIES_FILE",
   },
 };
 
@@ -702,10 +778,18 @@ function socialError(site, details) {
     return new WarningError("Esse post não tem vídeo, só foto ou texto!");
   }
 
-  if (/login|log in|sign in|authenticat|NSFW|age-restricted|sensitive|rate-limit|rate limit|cookies|checkpoint|401|429/i.test(details)) {
+  if (/rate.?limit|Too Many Requests|\b429\b/i.test(details)) {
     return new WarningError(
-      `O ${site.label} pediu login para liberar esse vídeo. O dono do bot precisa configurar ${site.cookiesSetting}.`,
+      `O ${site.label} está limitando os downloads agora. Tenta de novo daqui a pouco!`,
     );
+  }
+
+  const restrictedError = restrictedContentError(details);
+
+  if (restrictedError) return restrictedError;
+
+  if (/login|log in|sign in|authenticat|cookies/i.test(details)) {
+    return new WarningError(PRIVATE_CONTENT_MESSAGE);
   }
 
   if (/IP address is blocked|geo.?restrict|not available in your (country|region)/i.test(details)) {
@@ -714,9 +798,13 @@ function socialError(site, details) {
     );
   }
 
-  if (/private|protected|not available|unavailable|404|Unable to extract|doesn't exist|suspended|deleted/i.test(details)) {
+  if (/private|protected/i.test(details)) {
+    return new WarningError(PRIVATE_CONTENT_MESSAGE);
+  }
+
+  if (/not available|unavailable|404|Unable to extract|doesn't exist|suspended|deleted/i.test(details)) {
     return new WarningError(
-      "Não achei esse vídeo. Ele pode ser privado, ter sido apagado ou o link está errado.",
+      "Não achei esse vídeo. Ele pode ter sido apagado ou o link está errado.",
     );
   }
 
@@ -1014,6 +1102,11 @@ async function downloadXViaFxTwitter(url) {
     signal: AbortSignal.timeout(20_000),
   });
 
+  // 401 é post de conta protegida (privada): nem o yt-dlp sem login vê.
+  if (response.status === 401) {
+    throw new WarningError(PRIVATE_CONTENT_MESSAGE);
+  }
+
   if (!response.ok) return null;
 
   const { tweet } = await response.json();
@@ -1076,13 +1169,17 @@ export async function downloadFromX(url) {
   } catch (ytDlpError) {
     if (!fxFailed && /não tem vídeo/.test(ytDlpError.message)) {
       throw new WarningError(
-        "Não achei vídeo nesse post. Se ele tem vídeo, pode ser conteúdo sensível ou de conta protegida, que o X só libera com login (X_COOKIES_FILE).",
+        "Não achei vídeo nesse post! Se ele tem vídeo, deve ser +18 ou de conta privada, que o X só libera com login, e aí não tem como baixar.",
       );
     }
 
     throw ytDlpError;
   }
 }
+
+/** @param {string} url link validado por parseFacebookUrl */
+export const downloadFromFacebook = (url) =>
+  downloadSocialVideo("facebook", url);
 
 /** @param {string} url link validado por parseTikTokUrl */
 export const downloadFromTikTok = (url) => downloadSocialVideo("tiktok", url);
