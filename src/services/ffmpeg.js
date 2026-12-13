@@ -74,10 +74,14 @@ class Ffmpeg {
     return outputPath;
   }
 
+  /**
+   * Figurinha (WebP) para PNG. Usa o sharp porque muita figurinha "estática"
+   * vem como WebP animado de 1 quadro (chunks ANIM/ANMF), que o ffmpeg não
+   * decodifica. Se for animada de verdade, sai o primeiro quadro.
+   */
   async convertStickerToImage(inputPath) {
     const outputPath = await this._createTempFilePath();
-    const command = `ffmpeg -y -i "${inputPath}" "${outputPath}"`;
-    await this._executeCommand(command);
+    await sharp(inputPath).png().toFile(outputPath);
     return outputPath;
   }
 
