@@ -973,8 +973,8 @@ async function downloadSocialVideo(siteKey, url, extraArgs = []) {
       "--quiet",
       "--format",
       [
-        `bv*[vcodec^=avc1][height<=${WHATSAPP_MAX_SIDE}]+ba`,
-        `b[vcodec^=avc1][height<=${WHATSAPP_MAX_SIDE}]`,
+        `bv*[vcodec~='^(avc1|h264)'][height<=${WHATSAPP_MAX_SIDE}]+ba`,
+        `b[vcodec~='^(avc1|h264)'][height<=${WHATSAPP_MAX_SIDE}]`,
         "b[ext=mp4]",
         "bv*+ba",
         "b",
