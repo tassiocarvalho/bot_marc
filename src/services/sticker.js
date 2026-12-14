@@ -201,7 +201,15 @@ export async function processAnimatedGifToSticker(inputPath, metadata) {
   });
 }
 
-export async function createSticker(paramsHandler) {
+/** Figurinha de vídeo usa só os primeiros segundos. */
+export const STICKER_VIDEO_MAX_SECONDS = 10;
+
+/**
+ * @param {object} paramsHandler
+ * @param {{skipLongVideos?: boolean}} [options] skipLongVideos: recusa vídeo
+ * acima do limite em vez de cortar (usado pelo auto-sticker)
+ */
+export async function createSticker(paramsHandler, { skipLongVideos = false } = {}) {
   const {
     isImage,
     isVideo,
@@ -272,23 +280,25 @@ export async function createSticker(paramsHandler) {
         }
       }
 
-      const maxDuration = 10;
       const seconds =
         webMessage.message?.videoMessage?.seconds ||
         webMessage.message?.extendedTextMessage?.contextInfo?.quotedMessage
           ?.videoMessage?.seconds;
 
-      if (!seconds || seconds > maxDuration) {
+      // Vídeo maior que o limite vira figurinha dos primeiros segundos (igual
+      // ao /fsom). O auto-sticker pula esses vídeos para não transformar em
+      // figurinha todo vídeo comprido que mandarem no grupo.
+      if (skipLongVideos && (!seconds || seconds > STICKER_VIDEO_MAX_SECONDS)) {
         if (inputPath && fs.existsSync(inputPath)) {
           fs.unlinkSync(inputPath);
         }
         throw new Error(
-          `O vídeo enviado tem mais de ${maxDuration} segundos! Envie um vídeo menor.`,
+          `O vídeo enviado tem mais de ${STICKER_VIDEO_MAX_SECONDS} segundos.`,
         );
       }
 
       await new Promise((resolve, reject) => {
-        const cmd = `ffmpeg -y -i "${inputPath}" -vf "scale=350:350,fps=15" -c:v libwebp -loop 0 -quality 8 -compression_level 6 -method 6 -preset picture -an -f webp "${outputTempPath}"`;
+        const cmd = `ffmpeg -y -t ${STICKER_VIDEO_MAX_SECONDS} -i "${inputPath}" -vf "scale=350:350,fps=15" -c:v libwebp -loop 0 -quality 8 -compression_level 6 -method 6 -preset picture -an -f webp "${outputTempPath}"`;
 
         exec(cmd, (error, _, stderr) => {
           if (error) {
@@ -383,7 +393,7 @@ export async function processAutoSticker(paramsHandler) {
   }
 
   try {
-    await createSticker(paramsHandler);
+    await createSticker(paramsHandler, { skipLongVideos: true });
     await sendSuccessReact();
 
     return true;
