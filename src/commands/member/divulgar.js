@@ -37,7 +37,7 @@ function promoText(prefix, members) {
     `O bot que deixa seu grupo mais *divertido*, *organizado* e *seguro* 🚀\n\n` +
     `🎨 *FIGURINHAS*\n` +
     `▢ *${prefix}sticker*: foto, vídeo ou GIF vira figurinha na hora\n` +
-    `▢ *${prefix}fsom*: figurinha *COM SOM* 🔊 (manda um vídeo e pronto!)\n` +
+    `▢ *${prefix}fsom*: figurinha *COM SOM* 🔊 (foto, GIF ou vídeo, com o som que você quiser!)\n` +
     `▢ *${prefix}attp* e *${prefix}brat*: figurinha só com texto\n` +
     `▢ *${prefix}rename*: coloca o nome que quiser na figurinha\n` +
     `▢ *${prefix}to-gif* e *${prefix}to-image*: converte figurinha de volta\n\n` +

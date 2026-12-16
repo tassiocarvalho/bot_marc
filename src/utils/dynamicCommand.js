@@ -19,6 +19,7 @@ import {
   verifyPrefix,
 } from "../middlewares/index.js";
 import { processAutoSticker } from "../services/sticker.js";
+import { handleSoundReply } from "../services/stickerSound.js";
 import { badMacHandler } from "./badMacHandler.js";
 import {
   getAutoResponderResponse,
@@ -76,6 +77,12 @@ export async function dynamicCommand(paramsHandler, startProcess) {
 
       return;
     }
+  }
+
+  // Resposta à pergunta do /fsom. Fica depois do anti-link e antes do
+  // auto-sticker, que transformaria o vídeo da resposta em figurinha.
+  if (activeGroup && (await handleSoundReply(paramsHandler))) {
+    return;
   }
 
   if (activeGroup && isActiveAutoStickerGroup(remoteJid)) {

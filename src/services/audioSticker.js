@@ -4,8 +4,9 @@
  * O WhatsApp (ainda em beta no Android) manda a figurinha com som como
  * `audioStickerMessage` → `message.stickerMessage`, com o áudio em
  * `stickerMessage.audioMessage`. Aqui o vídeo vira a figurinha animada de
- * sempre e o som do próprio vídeo vai junto em ogg/opus. Quem não tem a
- * novidade vê só a figurinha animada.
+ * sempre e o som vai junto em ogg/opus: o do próprio vídeo ou um escolhido
+ * pela pessoa (sendCustomSoundSticker). Quem não tem a novidade vê só a
+ * figurinha animada.
  *
  * @author bot_marc
  */
@@ -16,6 +17,7 @@ import {
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import sharp from "sharp";
 import { TEMP_DIR } from "../config.js";
 import { WarningError } from "../errors/index.js";
 import "../utils/audioStickerProto.js";
@@ -46,7 +48,7 @@ function run(command, args) {
   });
 }
 
-async function hasAudioStream(inputPath) {
+export async function hasAudioStream(inputPath) {
   const output = await run("ffprobe", [
     "-v",
     "error",
@@ -84,6 +86,7 @@ async function probeDuration(inputPath, stream = null) {
 
 const MAX_TIMING_DRIFT_SECONDS = 0.1;
 const MAX_FPS = 30;
+const STICKER_FPS = 15;
 
 /** "60000/1001" → 59.94 */
 function parseFrameRate(value) {
@@ -232,13 +235,99 @@ async function videoToAnimatedWebp(inputPath, outputPath, limit) {
   ]);
 }
 
-/** Som em opus mono 48 kHz, o mesmo formato dos áudios do WhatsApp. */
-async function videoToOpus(inputPath, outputPath, limit) {
+/**
+ * Imagem parada como WebP animado. Vai com 2 quadros por segundo, e não um só,
+ * para a figurinha durar o mesmo tempo do som.
+ */
+async function imageToAnimatedWebp(inputPath, outputPath, duration) {
+  const pngPath = path.resolve(TEMP_DIR, getRandomName("png"));
+
+  try {
+    // Esticada em 512x512, igual ao /sticker. O sharp também lê qualquer
+    // formato de imagem, sem depender da extensão do arquivo baixado.
+    await sharp(inputPath)
+      .rotate()
+      .resize(512, 512, { fit: "fill" })
+      .png()
+      .toFile(pngPath);
+
+    await run("ffmpeg", [
+      "-nostdin",
+      "-y",
+      "-loglevel",
+      "error",
+      "-loop",
+      "1",
+      "-framerate",
+      "2",
+      "-i",
+      pngPath,
+      "-t",
+      duration.toFixed(3),
+      "-c:v",
+      "libwebp",
+      "-loop",
+      "0",
+      "-quality",
+      "50",
+      "-compression_level",
+      "6",
+      "-preset",
+      "picture",
+      "-f",
+      "webp",
+      outputPath,
+    ]);
+  } finally {
+    removeFileIfExists(pngPath);
+  }
+}
+
+/** Mesma figurinha de videoToAnimatedWebp, repetida até dar `duration`. */
+async function loopVideoToAnimatedWebp(inputPath, outputPath, duration) {
+  const frames = AUDIO_STICKER_MAX_SECONDS * STICKER_FPS;
+
   await run("ffmpeg", [
     "-nostdin",
     "-y",
     "-loglevel",
     "error",
+    "-t",
+    String(AUDIO_STICKER_MAX_SECONDS),
+    "-i",
+    inputPath,
+    "-map",
+    "0:v:0",
+    "-vf",
+    `setpts=PTS-STARTPTS,fps=${STICKER_FPS},scale=350:350,loop=loop=-1:size=${frames},setpts=N/${STICKER_FPS}/TB`,
+    "-t",
+    duration.toFixed(3),
+    "-c:v",
+    "libwebp",
+    "-loop",
+    "0",
+    "-quality",
+    "8",
+    "-compression_level",
+    "6",
+    "-preset",
+    "picture",
+    "-an",
+    "-f",
+    "webp",
+    outputPath,
+  ]);
+}
+
+/** Som em opus mono 48 kHz, o mesmo formato dos áudios do WhatsApp. */
+async function toOpus(inputPath, outputPath, limit, start = 0) {
+  await run("ffmpeg", [
+    "-nostdin",
+    "-y",
+    "-loglevel",
+    "error",
+    "-ss",
+    start.toFixed(3),
     "-i",
     inputPath,
     "-t",
@@ -262,61 +351,19 @@ async function videoToOpus(inputPath, outputPath, limit) {
   ]);
 }
 
-/**
- * @param {object} params
- * @param {object} params.socket
- * @param {string} params.remoteJid
- * @param {object} params.webMessage mensagem que será citada
- * @param {string} params.videoPath vídeo já baixado
- * @param {number} params.seconds duração do vídeo
- * @param {{username: string, botName: string}} params.metadata
- */
-export async function sendAudioSticker({
+/** Junta a figurinha animada com o som e envia citando `webMessage`. */
+async function relayAudioSticker({
   socket,
   remoteJid,
   webMessage,
-  videoPath,
-  seconds,
+  webpPath,
+  audioPath,
+  audioSeconds,
   metadata,
 }) {
-  if (!(await hasAudioStream(videoPath))) {
-    throw new WarningError(
-      "Esse vídeo não tem som! Mande um vídeo com áudio para virar figurinha com som.",
-    );
-  }
-
-  const renderedPath = path.resolve(TEMP_DIR, getRandomName("mp4"));
-  const webpPath = path.resolve(TEMP_DIR, getRandomName("webp"));
-  const audioPath = path.resolve(TEMP_DIR, getRandomName("ogg"));
   let stickerPath = null;
 
   try {
-    // Vídeo cortado no editor do WhatsApp pode trazer o áudio inteiro do
-    // original ou com o tempo deslocado. O som é cortado na duração real do
-    // vídeo para não sobrar áudio além da animação.
-    const videoSeconds =
-      (await probeDuration(videoPath, "v:0").catch(() => 0)) ||
-      seconds ||
-      AUDIO_STICKER_MAX_SECONDS;
-    const limit = Math.min(videoSeconds, AUDIO_STICKER_MAX_SECONDS);
-
-    // Só renderiza de novo (vídeo e som juntos, como um editor faz) quando
-    // o arquivo precisa; vídeo já certinho segue direto.
-    let sourcePath = videoPath;
-
-    if (await needsRender(videoPath)) {
-      await renderCleanClip(videoPath, renderedPath, limit);
-      sourcePath = renderedPath;
-    }
-
-    await Promise.all([
-      videoToAnimatedWebp(sourcePath, webpPath, limit),
-      videoToOpus(sourcePath, audioPath, limit),
-    ]);
-
-    const audioSeconds =
-      (await probeDuration(audioPath).catch(() => 0)) || limit;
-
     stickerPath = await addStickerMetadata(
       await fs.promises.readFile(webpPath),
       metadata,
@@ -364,9 +411,149 @@ export async function sendAudioSticker({
 
     return waMessage;
   } finally {
+    removeFileIfExists(stickerPath);
+  }
+}
+
+/**
+ * @param {object} params
+ * @param {object} params.socket
+ * @param {string} params.remoteJid
+ * @param {object} params.webMessage mensagem que será citada
+ * @param {string} params.videoPath vídeo já baixado
+ * @param {number} params.seconds duração do vídeo
+ * @param {{username: string, botName: string}} params.metadata
+ */
+export async function sendAudioSticker({
+  socket,
+  remoteJid,
+  webMessage,
+  videoPath,
+  seconds,
+  metadata,
+}) {
+  if (!(await hasAudioStream(videoPath))) {
+    throw new WarningError(
+      "Esse vídeo não tem som! Mande um vídeo com áudio para virar figurinha com som.",
+    );
+  }
+
+  const renderedPath = path.resolve(TEMP_DIR, getRandomName("mp4"));
+  const webpPath = path.resolve(TEMP_DIR, getRandomName("webp"));
+  const audioPath = path.resolve(TEMP_DIR, getRandomName("ogg"));
+
+  try {
+    // Vídeo cortado no editor do WhatsApp pode trazer o áudio inteiro do
+    // original ou com o tempo deslocado. O som é cortado na duração real do
+    // vídeo para não sobrar áudio além da animação.
+    const videoSeconds =
+      (await probeDuration(videoPath, "v:0").catch(() => 0)) ||
+      seconds ||
+      AUDIO_STICKER_MAX_SECONDS;
+    const limit = Math.min(videoSeconds, AUDIO_STICKER_MAX_SECONDS);
+
+    // Só renderiza de novo (vídeo e som juntos, como um editor faz) quando
+    // o arquivo precisa; vídeo já certinho segue direto.
+    let sourcePath = videoPath;
+
+    if (await needsRender(videoPath)) {
+      await renderCleanClip(videoPath, renderedPath, limit);
+      sourcePath = renderedPath;
+    }
+
+    await Promise.all([
+      videoToAnimatedWebp(sourcePath, webpPath, limit),
+      toOpus(sourcePath, audioPath, limit),
+    ]);
+
+    const audioSeconds =
+      (await probeDuration(audioPath).catch(() => 0)) || limit;
+
+    return await relayAudioSticker({
+      socket,
+      remoteJid,
+      webMessage,
+      webpPath,
+      audioPath,
+      audioSeconds,
+      metadata,
+    });
+  } finally {
     removeFileIfExists(renderedPath);
     removeFileIfExists(webpPath);
     removeFileIfExists(audioPath);
-    removeFileIfExists(stickerPath);
+  }
+}
+
+/**
+ * Figurinha de uma imagem, GIF ou vídeo com um som que não é o dele.
+ *
+ * @param {object} params
+ * @param {object} params.socket
+ * @param {string} params.remoteJid
+ * @param {object} params.webMessage mensagem que será citada
+ * @param {string} params.mediaPath imagem ou vídeo já baixado
+ * @param {boolean} params.isImage
+ * @param {string} params.soundPath áudio (ou vídeo com som) já baixado
+ * @param {number} [params.start] segundo em que o trecho do som começa
+ * @param {number} [params.duration] tamanho do trecho, em segundos
+ * @param {{username: string, botName: string}} params.metadata
+ */
+export async function sendCustomSoundSticker({
+  socket,
+  remoteJid,
+  webMessage,
+  mediaPath,
+  isImage,
+  soundPath,
+  start = 0,
+  duration = AUDIO_STICKER_MAX_SECONDS,
+  metadata,
+}) {
+  const webpPath = path.resolve(TEMP_DIR, getRandomName("webp"));
+  const audioPath = path.resolve(TEMP_DIR, getRandomName("ogg"));
+
+  try {
+    const limit = Math.min(duration, AUDIO_STICKER_MAX_SECONDS);
+
+    await toOpus(soundPath, audioPath, limit, start);
+
+    const audioSeconds =
+      (await probeDuration(audioPath).catch(() => 0)) || limit;
+
+    if (isImage) {
+      // Pelo menos 1s, para o WebP nunca sair com um quadro só.
+      await imageToAnimatedWebp(
+        mediaPath,
+        webpPath,
+        Math.min(Math.max(audioSeconds, 1), AUDIO_STICKER_MAX_SECONDS),
+      );
+    } else {
+      const videoSeconds = await probeDuration(mediaPath, "v:0").catch(() => 0);
+
+      // GIF curto se repete até o som acabar; vídeo maior que o som aparece
+      // inteiro (até o limite).
+      await loopVideoToAnimatedWebp(
+        mediaPath,
+        webpPath,
+        Math.min(
+          Math.max(audioSeconds, videoSeconds),
+          AUDIO_STICKER_MAX_SECONDS,
+        ),
+      );
+    }
+
+    return await relayAudioSticker({
+      socket,
+      remoteJid,
+      webMessage,
+      webpPath,
+      audioPath,
+      audioSeconds,
+      metadata,
+    });
+  } finally {
+    removeFileIfExists(webpPath);
+    removeFileIfExists(audioPath);
   }
 }

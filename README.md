@@ -126,7 +126,7 @@ O grupo pode ser o número da lista do `/grupos` ou o ID (com ou sem `@g.us`).
 | Comando | O que faz |
 |---|---|
 | `/sticker` | Foto, vídeo ou GIF vira figurinha |
-| `/fsom` | Figurinha **com som** a partir de um vídeo |
+| `/fsom` | Figurinha **com som** de vídeo, ou de imagem e GIF com o som que você escolher (ex: `/fsom evidências 1:05`) |
 | `/attp`, `/brat` | Figurinha só com texto * |
 | `/rename` | Muda o nome e o autor da figurinha |
 | `/to-gif`, `/to-image`, `/to-mp3` | Converte figurinha e vídeo |
