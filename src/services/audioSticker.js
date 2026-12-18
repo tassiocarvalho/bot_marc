@@ -23,6 +23,7 @@ import { WarningError } from "../errors/index.js";
 import "../utils/audioStickerProto.js";
 import { getRandomName, removeFileIfExists } from "../utils/index.js";
 import { errorLog } from "../utils/logger.js";
+import { blackBorderCropFilter } from "./borderCrop.js";
 import { addStickerMetadata } from "./sticker.js";
 
 export const AUDIO_STICKER_MAX_SECONDS = 10;
@@ -205,6 +206,8 @@ async function renderCleanClip(inputPath, outputPath, limit) {
 
 /** Mesmos parâmetros do /sticker de vídeo, cortado em `limit` segundos. */
 async function videoToAnimatedWebp(inputPath, outputPath, limit) {
+  const crop = await blackBorderCropFilter(inputPath, { maxSeconds: limit });
+
   await run("ffmpeg", [
     "-nostdin",
     "-y",
@@ -215,7 +218,7 @@ async function videoToAnimatedWebp(inputPath, outputPath, limit) {
     "-t",
     limit.toFixed(3),
     "-vf",
-    "scale=350:350,fps=15",
+    `${crop}scale=350:350,fps=15`,
     "-c:v",
     "libwebp",
     "-loop",
@@ -243,13 +246,11 @@ async function imageToAnimatedWebp(inputPath, outputPath, duration) {
   const pngPath = path.resolve(TEMP_DIR, getRandomName("png"));
 
   try {
-    // Esticada em 512x512, igual ao /sticker. O sharp também lê qualquer
-    // formato de imagem, sem depender da extensão do arquivo baixado.
-    await sharp(inputPath)
-      .rotate()
-      .resize(512, 512, { fit: "fill" })
-      .png()
-      .toFile(pngPath);
+    // O sharp lê qualquer formato de imagem, sem depender da extensão do
+    // arquivo baixado, e já endireita a foto pela orientação (EXIF).
+    await sharp(inputPath).rotate().png().toFile(pngPath);
+
+    const crop = await blackBorderCropFilter(pngPath, { isImage: true });
 
     await run("ffmpeg", [
       "-nostdin",
@@ -264,6 +265,9 @@ async function imageToAnimatedWebp(inputPath, outputPath, duration) {
       pngPath,
       "-t",
       duration.toFixed(3),
+      // Esticada em 512x512, igual ao /sticker.
+      "-vf",
+      `${crop}scale=512:512`,
       "-c:v",
       "libwebp",
       "-loop",
@@ -286,6 +290,9 @@ async function imageToAnimatedWebp(inputPath, outputPath, duration) {
 /** Mesma figurinha de videoToAnimatedWebp, repetida até dar `duration`. */
 async function loopVideoToAnimatedWebp(inputPath, outputPath, duration) {
   const frames = AUDIO_STICKER_MAX_SECONDS * STICKER_FPS;
+  const crop = await blackBorderCropFilter(inputPath, {
+    maxSeconds: AUDIO_STICKER_MAX_SECONDS,
+  });
 
   await run("ffmpeg", [
     "-nostdin",
@@ -299,7 +306,7 @@ async function loopVideoToAnimatedWebp(inputPath, outputPath, duration) {
     "-map",
     "0:v:0",
     "-vf",
-    `setpts=PTS-STARTPTS,fps=${STICKER_FPS},scale=350:350,loop=loop=-1:size=${frames},setpts=N/${STICKER_FPS}/TB`,
+    `setpts=PTS-STARTPTS,fps=${STICKER_FPS},${crop}scale=350:350,loop=loop=-1:size=${frames},setpts=N/${STICKER_FPS}/TB`,
     "-t",
     duration.toFixed(3),
     "-c:v",

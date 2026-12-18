@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { TEMP_DIR } from "../config.js";
+import { blackBorderCropFilter } from "./borderCrop.js";
 import { buildStickerMetadata } from "../utils/stickerMetadata.js";
 import { getRandomName, getRandomNumber } from "../utils/index.js";
 
@@ -247,8 +248,10 @@ export async function createSticker(paramsHandler, { skipLongVideos = false } = 
         }
       }
 
+      const crop = await blackBorderCropFilter(inputPath, { isImage: true });
+
       await new Promise((resolve, reject) => {
-        const cmd = `ffmpeg -i "${inputPath}" -vf "scale=512:512" -f webp -quality 90 "${outputTempPath}"`;
+        const cmd = `ffmpeg -i "${inputPath}" -vf "${crop}scale=512:512" -f webp -quality 90 "${outputTempPath}"`;
 
         exec(cmd, (error, _, stderr) => {
           if (error) {
@@ -297,8 +300,12 @@ export async function createSticker(paramsHandler, { skipLongVideos = false } = 
         );
       }
 
+      const crop = await blackBorderCropFilter(inputPath, {
+        maxSeconds: STICKER_VIDEO_MAX_SECONDS,
+      });
+
       await new Promise((resolve, reject) => {
-        const cmd = `ffmpeg -y -t ${STICKER_VIDEO_MAX_SECONDS} -i "${inputPath}" -vf "scale=350:350,fps=15" -c:v libwebp -loop 0 -quality 8 -compression_level 6 -method 6 -preset picture -an -f webp "${outputTempPath}"`;
+        const cmd = `ffmpeg -y -t ${STICKER_VIDEO_MAX_SECONDS} -i "${inputPath}" -vf "${crop}scale=350:350,fps=15" -c:v libwebp -loop 0 -quality 8 -compression_level 6 -method 6 -preset picture -an -f webp "${outputTempPath}"`;
 
         exec(cmd, (error, _, stderr) => {
           if (error) {
