@@ -27,7 +27,7 @@ export default {
   }) => {
     if (!fullArgs.length) {
       throw new InvalidParameterError(
-        "Você precisa enviar o link de um post do X (Twitter)!",
+        "Você precisa enviar o link de um post do X (Twitter), ou responder a mensagem que tem o link!",
       );
     }
 
@@ -56,5 +56,5 @@ export default {
     } finally {
       removeFileIfExists(filePath);
     }
-  }),
+  }, { isAccepted: parseXUrl }),
 };

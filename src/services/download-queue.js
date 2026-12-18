@@ -197,17 +197,80 @@ function enqueue(request, originalProps, notifyQueued) {
 }
 
 /**
+ * Roda um trabalho pesado (fora dos comandos de download) na mesma fila e
+ * com as mesmas proteções: espera a vez, usa as funções de envio da conexão
+ * atual (a de quando o pedido chegou pode ter caído enquanto esperava) e
+ * avisa o erro mesmo se a conexão cair na hora. Não é retomado depois de um
+ * reinício.
+ *
+ * `job` lança WarningError (vira aviso) ou Error (vira erro) com a mensagem
+ * para o usuário. Só a fila cheia chega a quem chamou.
+ *
+ * @param {CommandHandleProps} props
+ * @param {(props: CommandHandleProps) => Promise<unknown>} job
+ */
+export function runQueuedJob(props, job) {
+  const request = { webMessage: props.webMessage };
+
+  return runInDownloadQueue(
+    props.userLid,
+    async () => {
+      await waitUntilOnline();
+      cleanTempDirSafely();
+
+      const current =
+        (link && link.createProps(link.socket, props.webMessage)) || props;
+
+      try {
+        await job(current);
+      } catch (error) {
+        await reportFailure(request, current, error);
+      }
+    },
+    (position) =>
+      props.sendReply(`⏳ Tem download em andamento. Você é o ${position}º da fila!`),
+  );
+}
+
+const LOOKS_LIKE_LINK = /^(?:https?:\/\/|www\.)|^[\w-]+(?:\.[\w-]+)+\//i;
+
+/**
+ * "/x" respondendo uma mensagem com link: usa o link da mensagem marcada.
+ * Prefere um link que o comando aceita (`isAccepted`); se só houver link de
+ * outro site, passa ele mesmo, para o comando dizer que o link não é dele.
+ *
+ * @param {CommandHandleProps} props
+ * @param {(text: string) => unknown} [isAccepted]
+ * @returns {CommandHandleProps}
+ */
+export function withQuotedLink(props, isAccepted) {
+  if ((props.fullArgs || "").trim() || !props.replyText) return props;
+
+  const words = props.replyText.split(/\s+/).filter(Boolean);
+  const link =
+    (isAccepted && words.find((word) => isAccepted(word))) ||
+    words.find((word) => LOOKS_LIKE_LINK.test(word));
+
+  return link ? { ...props, fullArgs: link, args: [link] } : props;
+}
+
+/**
  * Coloca o handler de um comando de download na fila.
- * Sem texto o comando só mostra o erro de uso, então não ocupa vaga.
+ * Sem texto (nem link na mensagem respondida) o comando só mostra o erro de
+ * uso, então não ocupa vaga.
  *
  * @param {string} command Nome que identifica o comando ao retomar a fila.
  * @param {(props: CommandHandleProps) => Promise<unknown>} handler
+ * @param {{isAccepted?: (text: string) => unknown}} [options] isAccepted diz
+ * se um link é do site do comando (para achar o link na mensagem respondida)
  */
-export function withDownloadQueue(command, handler) {
+export function withDownloadQueue(command, rawHandler, { isAccepted } = {}) {
+  const handler = (props) => rawHandler(withQuotedLink(props, isAccepted));
+
   handlers.set(command, handler);
 
   return (props) => {
-    if (!props.fullArgs.length) return handler(props);
+    if (!withQuotedLink(props, isAccepted).fullArgs.length) return handler(props);
 
     const request = {
       command,

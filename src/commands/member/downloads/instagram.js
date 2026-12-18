@@ -30,7 +30,7 @@ export default {
   }) => {
     if (!fullArgs.length) {
       throw new InvalidParameterError(
-        "Você precisa enviar o link de um reel ou post do Instagram!",
+        "Você precisa enviar o link de um reel ou post do Instagram, ou responder a mensagem que tem o link!",
       );
     }
 
@@ -61,5 +61,5 @@ export default {
     } finally {
       removeFileIfExists(filePath);
     }
-  }),
+  }, { isAccepted: parseInstagramUrl }),
 };

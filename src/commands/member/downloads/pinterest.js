@@ -1,66 +1,74 @@
-import { delay } from "baileys";
+/**
+ * Baixa foto, GIF ou vídeo de um pin do Pinterest com o yt-dlp, de graça,
+ * sem API paga.
+ *
+ * @author bot_marc
+ */
 import { PREFIX } from "../../../config.js";
-import { InvalidParameterError } from "../../../errors/index.js";
-import { pinterest } from "../../../services/spider-x-api.js";
-import { errorLog } from "../../../utils/logger.js";
+import { InvalidParameterError, WarningError } from "../../../errors/index.js";
+import { withDownloadQueue } from "../../../services/download-queue.js";
+import {
+  downloadFromPinterest,
+  parsePinterestUrl,
+} from "../../../services/ytdlp.js";
+import { removeFileIfExists } from "../../../utils/index.js";
 
 export default {
   name: "pinterest",
-  description: "Busco imagens no Pinterest e envio separadamente.",
+  description: "Baixo a foto, o GIF ou o vídeo de um pin do Pinterest",
   commands: ["pinterest", "pin"],
-  usage: `${PREFIX}pinterest gatos fofos`,
+  usage: `${PREFIX}pinterest https://pin.it/abc123`,
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({
+  handle: withDownloadQueue("pinterest", async ({
+    sendImageFromFile,
+    sendGifFromFile,
+    sendVideoFromFile,
     fullArgs,
     sendWaitReact,
     sendSuccessReact,
     sendErrorReply,
-    sendImageFromURL,
   }) => {
     if (!fullArgs.length) {
       throw new InvalidParameterError(
-        "Você precisa me dizer o que deseja buscar no Pinterest!",
+        "Você precisa enviar o link de um pin do Pinterest, ou responder a mensagem que tem o link!",
+      );
+    }
+
+    const url = parsePinterestUrl(fullArgs);
+
+    if (!url) {
+      throw new WarningError(
+        "Mande o link de um pin do Pinterest (pin.it/... ou pinterest.com/pin/...). A busca por palavra não funciona mais.",
       );
     }
 
     await sendWaitReact();
 
+    let filePath = null;
+
     try {
-      const data = await pinterest(fullArgs.trim());
-
-      if (!Array.isArray(data) || !data.length) {
-        await sendErrorReply("Nenhuma imagem foi encontrada para a sua busca.");
-        return;
-      }
-
-      const images = data
-        .filter((item) => typeof item?.url === "string" && item.url.length)
-        .slice(0, 3);
-
-      if (!images.length) {
-        await sendErrorReply(
-          "Não foi possível enviar as imagens retornadas.",
-        );
-        return;
-      }
+      const media = await downloadFromPinterest(url);
+      filePath = media.filePath;
 
       await sendSuccessReact();
 
-      for (const [index, image] of images.entries()) {
-        await sendImageFromURL(
-          image.url,
-          `📌 Resultado ${index + 1} para: ${fullArgs}`,
-        );
-
-        if (index < images.length - 1) {
-          await delay(500);
-        }
+      if (media.type === "image") {
+        await sendImageFromFile(filePath);
+      } else if (media.type === "gif") {
+        await sendGifFromFile(filePath);
+      } else {
+        await sendVideoFromFile(filePath);
       }
     } catch (error) {
-      errorLog(JSON.stringify(error, null, 2));
-      await sendErrorReply(JSON.stringify(error.message));
+      if (error instanceof WarningError) {
+        throw error;
+      }
+
+      await sendErrorReply(error.message);
+    } finally {
+      removeFileIfExists(filePath);
     }
-  },
+  }, { isAccepted: parsePinterestUrl }),
 };

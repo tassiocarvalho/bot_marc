@@ -30,7 +30,7 @@ pagamento e se libera sozinho.
 | 💳 **Mensalidade por Pix** | Preço pela quantidade de membros, QR code na hora e liberação automática quando o pagamento cai. |
 | 🛡️ **Segurança do grupo** | Anti-link, anti-mídia, anti-pagamento falso, advertência, ban, mute, boas-vindas e mensagens agendadas. |
 | 🎮 **Jogos** | Forca com mais de mil palavras, jogo da velha, dama, pedra-papel-tesoura, pescaria e pet virtual. |
-| 🎶 **Downloads** | YouTube (música e vídeo), TikTok, Instagram e X, com proteção contra bloqueio do YouTube. |
+| 🎶 **Downloads** | YouTube (música e vídeo), TikTok, Instagram, X e Pinterest, com proteção contra bloqueio do YouTube. |
 | 👑 **Painel do dono** | Controle de todos os grupos pelo privado do bot: listar, isentar, dar dias, cobrar na hora. |
 
 ---
@@ -143,6 +143,7 @@ O grupo pode ser o número da lista do `/grupos` ou o ID (com ou sem `@g.us`).
 | `/video nome` | Baixa o vídeo do YouTube |
 | `/tiktok link`, `/tiktok-audio link` | Vídeo ou áudio do TikTok |
 | `/insta link` | Reels do Instagram |
+| `/pinterest link` | Foto, GIF ou vídeo de um pin do Pinterest |
 | `/x link` | Vídeo de post do X (Twitter) |
 
 </details>

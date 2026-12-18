@@ -25,7 +25,7 @@ import {
   hasAudioStream,
   sendCustomSoundSticker,
 } from "./audioSticker.js";
-import { runInDownloadQueue } from "./download-queue.js";
+import { runQueuedJob } from "./download-queue.js";
 import { downloadFromYouTube, findOnYouTube } from "./ytdlp.js";
 
 export const SOUND_STICKER_COMMANDS = [
@@ -116,18 +116,56 @@ async function sendSticker(props, mediaMessage, sound) {
   }
 }
 
+const RETRY_HINT = "Responda a pergunta de novo para tentar outro som.";
+
 /**
- * Som pelo nome ou link do YouTube. Passa pela fila de downloads, como o
- * /play, porque a VM não aguenta vários yt-dlp ao mesmo tempo.
+ * Faz a figurinha na fila de downloads, como o /play: a VM não aguenta vários
+ * yt-dlp e ffmpeg ao mesmo tempo, e a fila cuida da conexão que cai.
+ *
+ * @param {CommandHandleProps} props
+ * @param {(props: CommandHandleProps) => Promise<void>} work
+ * @param {{onFailure?: () => void}} [options] onFailure: chamado quando dá
+ * errado (o caminho guiado libera a pergunta para tentar outro som)
+ */
+function queueSticker(props, work, { onFailure } = {}) {
+  return runQueuedJob(props, async (current) => {
+    try {
+      await work(current);
+      await current.sendSuccessReact();
+    } catch (error) {
+      if (!onFailure) {
+        if (error instanceof WarningError || error instanceof InvalidParameterError) {
+          throw new WarningError(error.message);
+        }
+
+        throw new Error(`Não consegui criar a figurinha com som. ${error.message}`);
+      }
+
+      onFailure();
+
+      if (error instanceof WarningError || error instanceof InvalidParameterError) {
+        throw new WarningError(`${error.message}\n\n${RETRY_HINT}`);
+      }
+
+      throw new Error(
+        `Não consegui criar a figurinha com som. ${error.message}\n\n${RETRY_HINT}`,
+      );
+    }
+  });
+}
+
+/**
+ * Som pelo nome ou link do YouTube.
  *
  * @param {CommandHandleProps} props
  * @param {object} mediaMessage mensagem com a imagem, GIF ou vídeo
  * @param {string} text música e, opcionalmente, o trecho
+ * @param {{onFailure?: () => void}} [options]
  */
-export async function sendStickerWithSong(props, mediaMessage, text) {
+export async function sendStickerWithSong(props, mediaMessage, text, options) {
   const { query, start, duration } = parseSoundRequest(text);
 
-  const job = async () => {
+  await queueSticker(props, async (current) => {
     const song = await findOnYouTube(query);
 
     if (!song) {
@@ -152,36 +190,32 @@ export async function sendStickerWithSong(props, mediaMessage, text) {
 
     try {
       soundPath = await downloadFromYouTube({ url: song.url, type: "audio" });
-      await sendSticker(props, mediaMessage, { soundPath, start, duration });
+      await sendSticker(current, mediaMessage, { soundPath, start, duration });
     } finally {
       removeFileIfExists(soundPath);
     }
-  };
-
-  await runInDownloadQueue(props.userLid, job, (position) =>
-    props.sendReply(
-      `⏳ Tem download em andamento. Você é o ${position}º da fila!`,
-    ),
-  );
+  }, options);
 }
 
 /** Som de um áudio ou vídeo que a pessoa mandou na resposta. */
-async function sendStickerWithRecording(props, mediaMessage) {
-  let soundPath = null;
+function sendStickerWithRecording(props, mediaMessage, options) {
+  return queueSticker(props, async (current) => {
+    let soundPath = null;
 
-  try {
-    soundPath = props.isAudio
-      ? await props.downloadAudio(props.webMessage, getRandomName())
-      : await props.downloadVideo(props.webMessage, getRandomName());
+    try {
+      soundPath = current.isAudio
+        ? await current.downloadAudio(current.webMessage, getRandomName())
+        : await current.downloadVideo(current.webMessage, getRandomName());
 
-    if (!(await hasAudioStream(soundPath))) {
-      throw new WarningError("Esse vídeo não tem som!");
+      if (!(await hasAudioStream(soundPath))) {
+        throw new WarningError("Esse vídeo não tem som!");
+      }
+
+      await sendSticker(current, mediaMessage, { soundPath });
+    } finally {
+      removeFileIfExists(soundPath);
     }
-
-    await sendSticker(props, mediaMessage, { soundPath });
-  } finally {
-    removeFileIfExists(soundPath);
-  }
+  }, options);
 }
 
 /**
@@ -280,31 +314,35 @@ export async function handleSoundReply(props) {
     return true;
   }
 
+  // Deu errado: a pergunta volta a valer para tentar outro som.
+  const restore = () =>
+    requests.set(key, { ...request, createdAt: Date.now() });
+
   try {
     await props.sendWaitReact();
 
     if (isRecording) {
-      await sendStickerWithRecording(props, request.mediaMessage);
+      await sendStickerWithRecording(props, request.mediaMessage, {
+        onFailure: restore,
+      });
     } else {
-      await sendStickerWithSong(props, request.mediaMessage, song);
+      await sendStickerWithSong(props, request.mediaMessage, song, {
+        onFailure: restore,
+      });
     }
-
-    await props.sendSuccessReact();
   } catch (error) {
-    // Deu errado: a pergunta volta a valer para tentar outro som.
-    requests.set(key, { ...request, createdAt: Date.now() });
-
-    const retryHint = "Responda a pergunta de novo para tentar outro som.";
+    // Só chega aqui o que falha antes da fila: trecho inválido ou fila cheia.
+    restore();
 
     if (
       error instanceof WarningError ||
       error instanceof InvalidParameterError
     ) {
-      await props.sendWarningReply(`${error.message}\n\n${retryHint}`);
+      await props.sendWarningReply(`${error.message}\n\n${RETRY_HINT}`);
     } else {
       errorLog(`Erro no som escolhido do /fsom: ${error.message}`);
       await props.sendErrorReply(
-        `Não consegui criar a figurinha com som. ${error.message}\n\n${retryHint}`,
+        `Não consegui criar a figurinha com som. ${error.message}\n\n${RETRY_HINT}`,
       );
     }
   }

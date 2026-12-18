@@ -5,6 +5,7 @@ import {
   connectDownloadQueue,
   runInDownloadQueue,
   withDownloadQueue,
+  withQuotedLink,
 } from "../services/download-queue.js";
 
 function deferred() {
@@ -145,4 +146,37 @@ describe("fila de downloads", () => {
     assert.deepEqual(served[1], ["vivo", currentSocket]);
     assert.deepEqual(saved.at(-1), []);
   });
+});
+
+describe("link da mensagem respondida", () => {
+  const props = (fullArgs, replyText) => ({ fullArgs, args: [], replyText });
+  const isX = (text) => /x\.com\//.test(text);
+
+  it("usa o link do site do comando que está na mensagem marcada", () => {
+    const result = withQuotedLink(
+      props("", "olha isso https://instagram.com/reel/a e https://x.com/u/status/1 kkk"),
+      isX,
+    );
+    assert.equal(result.fullArgs, "https://x.com/u/status/1");
+    assert.deepEqual(result.args, ["https://x.com/u/status/1"]);
+  });
+
+  it("link de outro site passa adiante para o comando avisar", () => {
+    assert.equal(
+      withQuotedLink(props("", "vê esse https://instagram.com/reel/a"), isX).fullArgs,
+      "https://instagram.com/reel/a",
+    );
+  });
+
+  it("o que foi digitado no comando vale mais que a mensagem marcada", () => {
+    assert.equal(
+      withQuotedLink(props("https://x.com/u/status/2", "https://x.com/u/status/1"), isX).fullArgs,
+      "https://x.com/u/status/2",
+    );
+  });
+
+  it("mensagem marcada sem link não muda nada", () => {
+    assert.equal(withQuotedLink(props("", "bom dia grupo"), isX).fullArgs, "");
+  });
+
 });

@@ -93,6 +93,7 @@ export function menuMessage(groupJid) {
 ╭━━⪩ DOWNLOADS ⪨━━
 ▢
 ▢ • ${prefix}insta (link do reels)
+▢ • ${prefix}pinterest (link do pin)
 ▢ • ${prefix}play (sua música aqui)
 ▢ • ${prefix}tiktok (link do vídeo)
 ▢ • ${prefix}tiktok-audio (link do vídeo)

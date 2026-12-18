@@ -10,6 +10,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import sharp from "sharp";
 import {
   INSTAGRAM_COOKIES_FILE,
   TEMP_DIR,
@@ -436,7 +437,7 @@ const YOUTUBE_HOST = /^(?:(?:www|m|music)\.)?youtube\.com$|^youtu\.be$/i;
  * @param {string} link
  * @returns {string | null}
  */
-function parseYouTubeUrl(link) {
+export function parseYouTubeUrl(link) {
   try {
     const url = new URL(/^https?:/i.test(link) ? link : `https://${link}`);
 
@@ -676,6 +677,39 @@ export function parseXUrl(input) {
 
 const TIKTOK_HOST = /^(?:[\w-]+\.)?tiktok\.com$/i;
 
+const PINTEREST_HOST =
+  /^(?:[\w-]+\.)?pinterest\.(?:com|[a-z]{2}|com?\.[a-z]{2})$/i;
+const PIN_SHORT_HOST = /^pin\.it$/i;
+const PIN_PATH = /^\/pin\/(?:[\w-]*--)?(\d+)/i;
+
+/**
+ * Valida um link de pin (pinterest.com/pin/123, de qualquer país, ou o
+ * curto pin.it/abc) e devolve ele limpo. O curto é resolvido no download.
+ *
+ * @param {string} input
+ * @returns {string | null}
+ */
+export function parsePinterestUrl(input) {
+  const link = String(input || "").trim().split(/\s+/)[0];
+
+  try {
+    const url = new URL(/^https?:/i.test(link) ? link : `https://${link}`);
+
+    if (PIN_SHORT_HOST.test(url.hostname)) {
+      const code = url.pathname.match(/^\/([\w-]+)/)?.[1];
+      return code ? `https://pin.it/${code}` : null;
+    }
+
+    const id = PINTEREST_HOST.test(url.hostname)
+      ? url.pathname.match(PIN_PATH)?.[1]
+      : null;
+
+    return id ? `https://www.pinterest.com/pin/${id}/` : null;
+  } catch {
+    return null;
+  }
+}
+
 const FACEBOOK_HOST = /^(?:(?:www|m|web|mbasic)\.)?(?:facebook\.com|fb\.watch|fb\.com)$/i;
 
 /**
@@ -746,10 +780,17 @@ const SOCIAL_SITES = {
     label: "TikTok",
     cookies: () => TIKTOK_COOKIES_FILE || YTDLP_COOKIES_FILE,
     cookiesSetting: "TIKTOK_COOKIES_FILE",
-  },  facebook: {
+  },
+  facebook: {
     label: "Facebook",
     cookies: () => YTDLP_COOKIES_FILE,
     cookiesSetting: "YTDLP_COOKIES_FILE",
+  },
+  // Pin público não pede login.
+  pinterest: {
+    label: "Pinterest",
+    cookies: () => null,
+    cookiesSetting: null,
   },
 };
 
@@ -1186,3 +1227,174 @@ export const downloadFromTikTok = (url) => downloadSocialVideo("tiktok", url);
 
 /** @param {string} url link validado por parseTikTokUrl */
 export const downloadTikTokAudio = (url) => downloadSocialAudio("tiktok", url);
+
+const PIN_REDIRECT_HOPS = 5;
+const PIN_IMAGE_HOST = /^i\.pinimg\.com$/i;
+const PIN_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
+
+/** pin.it/abc → https://www.pinterest.com/pin/123/ seguindo os redirects. */
+async function resolvePinShortLink(url) {
+  let current = url;
+
+  for (let hop = 0; hop < PIN_REDIRECT_HOPS; hop++) {
+    const parsed = parsePinterestUrl(current);
+
+    if (parsed && !parsed.startsWith("https://pin.it/")) return parsed;
+
+    const response = await fetch(current, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(15_000),
+    });
+    const location = response.headers.get("location");
+
+    await response.body?.cancel();
+
+    if (!location) break;
+
+    current = new URL(location, current).href;
+  }
+
+  throw new WarningError("Não consegui abrir esse link do pin.it. Mande o link completo do pin!");
+}
+
+/** Escolhe a imagem original do pin (ou a maior que tiver). */
+function pickPinImage(info) {
+  const thumbnails = (info?.thumbnails || []).filter((thumbnail) => {
+    try {
+      return PIN_IMAGE_HOST.test(new URL(thumbnail.url).hostname);
+    } catch {
+      return false;
+    }
+  });
+
+  return (
+    thumbnails.find((thumbnail) => /\/originals\//.test(thumbnail.url)) ||
+    thumbnails.sort((a, b) => (b.width || 0) - (a.width || 0))[0] ||
+    null
+  )?.url;
+}
+
+/**
+ * Baixa a foto do pin. GIF animado vira mp4 (é assim que o WhatsApp mostra
+ * GIF); o resto vira jpg, que o WhatsApp sempre aceita como foto.
+ *
+ * @returns {Promise<{type: "image" | "gif", filePath: string}>}
+ */
+async function downloadPinImage(imageUrl) {
+  const response = await fetch(imageUrl, {
+    signal: AbortSignal.timeout(60_000),
+  });
+
+  if (!response.ok) {
+    throw new Error("Não consegui baixar a imagem desse pin.");
+  }
+
+  if (Number(response.headers.get("content-length")) > PIN_IMAGE_MAX_BYTES) {
+    throw new WarningError("A imagem desse pin passou do limite de tamanho.");
+  }
+
+  const buffer = Buffer.from(await response.arrayBuffer());
+
+  if (buffer.length > PIN_IMAGE_MAX_BYTES) {
+    throw new WarningError("A imagem desse pin passou do limite de tamanho.");
+  }
+
+  const { pages = 1, format } = await sharp(buffer).metadata();
+  const basePath = path.resolve(TEMP_DIR, getRandomName());
+
+  if (format === "gif" && pages > 1) {
+    const gifPath = `${basePath}.gif`;
+    const mp4Path = `${basePath}.mp4`;
+
+    await fs.promises.writeFile(gifPath, buffer);
+
+    try {
+      await runFfmpegTool("ffmpeg", [
+        "-nostdin",
+        "-y",
+        "-loglevel",
+        "error",
+        "-i",
+        gifPath,
+        "-vf",
+        `scale=w='min(${WHATSAPP_MAX_SIDE},iw)':h='min(${WHATSAPP_MAX_SIDE},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p`,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "23",
+        "-movflags",
+        "+faststart",
+        "-an",
+        mp4Path,
+      ], CONVERT_TIMEOUT_MS);
+    } finally {
+      fs.rmSync(gifPath, { force: true });
+    }
+
+    return { type: "gif", filePath: mp4Path };
+  }
+
+  const jpgPath = `${basePath}.jpg`;
+
+  await sharp(buffer)
+    .rotate()
+    .flatten({ background: "#ffffff" })
+    .jpeg({ quality: 92 })
+    .toFile(jpgPath);
+
+  return { type: "image", filePath: jpgPath };
+}
+
+/**
+ * /pinterest: baixa o vídeo do pin ou, se ele for de foto, a imagem original.
+ *
+ * @param {string} url link validado por parsePinterestUrl
+ * @returns {Promise<{type: "video" | "image" | "gif", filePath: string}>}
+ */
+export async function downloadFromPinterest(url) {
+  const site = SOCIAL_SITES.pinterest;
+  const pinUrl = url.startsWith("https://pin.it/")
+    ? await resolvePinShortLink(url)
+    : url;
+
+  let info;
+
+  try {
+    // Pin de foto não tem "formato de vídeo"; sem essa opção o yt-dlp para
+    // com erro em vez de devolver os dados (e a imagem) do pin.
+    const output = await runYtDlp([
+      ...buildSocialAuthArgs(site),
+      "--ignore-no-formats-error",
+      "--force-ipv4",
+      "--no-warnings",
+      "--dump-single-json",
+      pinUrl,
+    ]);
+
+    info = JSON.parse(output);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new Error("Não consegui ler esse pin do Pinterest.");
+    }
+
+    throw socialError(site, error.details || "") ||
+      new Error("Não consegui baixar esse pin do Pinterest.");
+  }
+
+  if (info?.formats?.length) {
+    return {
+      type: "video",
+      filePath: await downloadSocialVideo("pinterest", pinUrl),
+    };
+  }
+
+  const imageUrl = pickPinImage(info);
+
+  if (!imageUrl) {
+    throw new WarningError("Não achei foto nem vídeo nesse pin.");
+  }
+
+  return downloadPinImage(imageUrl);
+}

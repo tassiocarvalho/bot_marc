@@ -100,7 +100,11 @@ export function extractDataFromMessage(webMessage) {
   const replyTextType3 =
     extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption;
 
-  const replyText = replyTextType1 || replyTextType2 || replyTextType3 || "";
+  const replyTextType4 =
+    extendedTextMessage?.contextInfo?.quotedMessage?.videoMessage?.caption;
+
+  const replyText =
+    replyTextType1 || replyTextType2 || replyTextType3 || replyTextType4 || "";
 
   const userLid = webMessage?.key?.participant?.replace(
     /:[0-9][0-9]|:[0-9]/g,

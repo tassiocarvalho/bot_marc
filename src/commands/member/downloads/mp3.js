@@ -13,6 +13,7 @@ import { sendNamedMedia } from "../../../services/namedMedia.js";
 import {
   downloadFromYouTube,
   findOnYouTube,
+  parseYouTubeUrl,
 } from "../../../services/ytdlp.js";
 import {
   formatSecondsToMinutesAndSeconds,
@@ -49,7 +50,7 @@ export default {
   }) => {
     if (!fullArgs.length) {
       throw new InvalidParameterError(
-        "Você precisa me dizer o nome da música ou enviar um link do YouTube!",
+        "Você precisa me dizer o nome da música ou enviar um link do YouTube, ou responder a mensagem que tem o link!",
       );
     }
 
@@ -104,5 +105,5 @@ export default {
     } finally {
       removeFileIfExists(filePath);
     }
-  }),
+  }, { isAccepted: parseYouTubeUrl }),
 };

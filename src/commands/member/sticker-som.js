@@ -56,10 +56,10 @@ ${PREFIX}fsom evidências 1:05 (marque ou responda uma imagem, GIF ou vídeo)`,
     let videoPath = null;
 
     try {
+      // A fila responde o resultado (✅ ou o aviso do erro).
       if (song) {
         await sendWaitReact();
         await sendStickerWithSong(props, webMessage, song);
-        await sendSuccessReact();
         return;
       }
 

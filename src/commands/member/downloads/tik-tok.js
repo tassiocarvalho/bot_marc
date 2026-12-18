@@ -29,7 +29,7 @@ export default {
   }) => {
     if (!fullArgs.length) {
       throw new InvalidParameterError(
-        "Você precisa enviar o link de um vídeo do TikTok!",
+        "Você precisa enviar o link de um vídeo do TikTok, ou responder a mensagem que tem o link!",
       );
     }
 
@@ -58,5 +58,5 @@ export default {
     } finally {
       removeFileIfExists(filePath);
     }
-  }),
+  }, { isAccepted: parseTikTokUrl }),
 };
