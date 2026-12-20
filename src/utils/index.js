@@ -5,11 +5,11 @@
  */
 import axios from "axios";
 import { delay, downloadContentFromMessage } from "baileys";
-import { writeFile } from "fs/promises";
 import { exec } from "./heavyProcess.js";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
+import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
 import {
   ALLOWED_PRIVATE_NUMBERS,
@@ -294,16 +294,17 @@ export async function download(webMessage, fileName, context, extension) {
   }
 
   const stream = await downloadContentFromMessage(content, context);
-
-  let buffer = Buffer.from([]);
-
-  for await (const chunk of stream) {
-    buffer = Buffer.concat([buffer, chunk]);
-  }
-
   const filePath = path.resolve(TEMP_DIR, `${fileName}.${extension}`);
 
-  await writeFile(filePath, buffer);
+  // Grava direto no arquivo conforme chega. Juntar tudo num buffer com
+  // Buffer.concat a cada pedaço recopiava o arquivo inteiro de novo e de
+  // novo: num vídeo de 40 MB eram segundos de CPU travando o bot.
+  try {
+    await pipeline(stream, fs.createWriteStream(filePath));
+  } catch (error) {
+    removeFileIfExists(filePath);
+    throw error;
+  }
 
   return filePath;
 }
