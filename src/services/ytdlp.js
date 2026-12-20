@@ -524,13 +524,76 @@ export async function findOnYouTube(input) {
   return fetchVideoInfo(url);
 }
 
+/** Arquivo que o yt-dlp terminou de baixar com esse nome-base (sem .part). */
+function findDownloadedFile(basePath) {
+  try {
+    const base = `${path.basename(basePath)}.`;
+    const file = fs
+      .readdirSync(path.dirname(basePath))
+      .find(
+        (name) =>
+          name.startsWith(base) && !/\.(?:part|ytdl|temp)$/i.test(name),
+      );
+
+    return file ? path.join(path.dirname(basePath), file) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Baixa um vídeo do YouTube como mp3 ou mp4 na pasta temporária.
+ * Só o som, do jeito que o YouTube manda (m4a/webm), sem converter para mp3.
+ * Serve para quem vai cortar um trecho depois (figurinha com som): converter
+ * a música inteira só para usar 10 segundos é tempo perdido.
+ */
+async function downloadYouTubeSound(url) {
+  const basePath = path.resolve(TEMP_DIR, getRandomName());
+  const removePartials = () => {
+    const file = findDownloadedFile(basePath);
+    if (file) fs.rmSync(file, { force: true });
+  };
+
+  await runYtDlpWithFallback(
+    [
+      ...buildAuthArgs(),
+      "--no-playlist",
+      "--force-ipv4",
+      "--no-warnings",
+      "--no-progress",
+      "--quiet",
+      "--output",
+      `${basePath}.%(ext)s`,
+      "--format",
+      "bestaudio[ext=m4a]/bestaudio/best",
+      "--max-filesize",
+      VIDEO_MAX_FILESIZE,
+      url,
+    ],
+    {
+      beforeRetry: removePartials,
+      validate: () => !!findDownloadedFile(basePath),
+    },
+  );
+
+  const filePath = findDownloadedFile(basePath);
+
+  if (!filePath) {
+    throw new Error("O áudio passou do limite de tamanho ou não pôde ser baixado.");
+  }
+
+  return filePath;
+}
+
+/**
+ * Baixa um vídeo do YouTube como mp3 ou mp4 na pasta temporária. `sound` é
+ * só o áudio, sem converter (ver downloadYouTubeSound).
  *
- * @param {{url: string, type: "audio" | "video"}} params
+ * @param {{url: string, type: "audio" | "video" | "sound"}} params
  * @returns {Promise<string>} Caminho do arquivo baixado.
  */
 export async function downloadFromYouTube({ url, type }) {
+  if (type === "sound") return downloadYouTubeSound(url);
+
   const isAudio = type === "audio";
   const extension = isAudio ? "mp3" : "mp4";
   const basePath = path.resolve(TEMP_DIR, getRandomName());

@@ -85,123 +85,79 @@ async function probeDuration(inputPath, stream = null) {
   return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
 }
 
-const MAX_TIMING_DRIFT_SECONDS = 0.1;
-const MAX_FPS = 30;
 const STICKER_FPS = 15;
-
-/** "60000/1001" → 59.94 */
-function parseFrameRate(value) {
-  const [numerator, denominator = 1] = String(value || "0")
-    .split("/")
-    .map(Number);
-
-  return denominator ? numerator / denominator : 0;
-}
+/** Lado menor do clipe de trabalho: sobra para a figurinha de 350x350. */
+const WORK_SIDE = 480;
 
 /**
- * Diz se o vídeo precisa ser renderizado de novo antes de virar figurinha:
- * - maior que o limite da figurinha (corta imagem e som juntos);
- * - imagem ou som não começam no zero, ou começam em tempos diferentes
- *   (típico do corte no editor do WhatsApp);
- * - o som dura mais que a imagem (sobrou áudio do vídeo original);
- * - FPS acima de MAX_FPS (vídeo de 60 FPS pesa e trava na conversão).
- * Se o ffprobe não conseguir ler, renderiza por garantia.
+ * Recodifica só o começo do vídeo num MP4 pequeno e limpo, que vira a base
+ * de tudo depois (tarja, figurinha e som):
+ * - lê só os primeiros `limit` segundos: vídeo de 1 minuto não é lido todo;
+ * - 15 FPS e lado menor de até 480 px: o original (1080p, 60 FPS) é
+ *   decodificado uma vez só, e o resto trabalha em cima do clipe pequeno;
+ * - imagem e som começando juntos no zero, sem edit list nem metadados.
+ *   Vídeo cortado no editor do WhatsApp costuma ter o áudio deslocado, e o
+ *   ogg gerado dele não toca na figurinha. Se o som começar depois da
+ *   imagem, o início é preenchido com silêncio para continuar sincronizado.
  */
-async function needsRender(inputPath) {
-  try {
-    const output = await run("ffprobe", [
-      "-v",
-      "error",
-      "-show_entries",
-      "stream=codec_type,start_time,duration,r_frame_rate,avg_frame_rate",
-      "-of",
-      "json",
-      inputPath,
-    ]);
-
-    const streams = JSON.parse(output).streams || [];
-    const video = streams.find((stream) => stream.codec_type === "video");
-    const audio = streams.find((stream) => stream.codec_type === "audio");
-
-    if (!video || !audio) {
-      return true;
-    }
-
-    const videoStart = Number(video.start_time) || 0;
-    const audioStart = Number(audio.start_time) || 0;
-    const videoDuration = Number(video.duration) || 0;
-    const audioDuration = Number(audio.duration) || 0;
-
-    if (!videoDuration || !audioDuration) {
-      return true;
-    }
-
-    const fps = Math.max(
-      parseFrameRate(video.avg_frame_rate),
-      parseFrameRate(video.r_frame_rate),
-    );
-
-    return (
-      videoDuration > AUDIO_STICKER_MAX_SECONDS ||
-      fps > MAX_FPS + 0.5 ||
-      Math.abs(videoStart) > MAX_TIMING_DRIFT_SECONDS ||
-      Math.abs(audioStart) > MAX_TIMING_DRIFT_SECONDS ||
-      Math.abs(audioStart - videoStart) > MAX_TIMING_DRIFT_SECONDS ||
-      audioDuration > videoDuration + MAX_TIMING_DRIFT_SECONDS * 3
-    );
-  } catch {
-    return true;
-  }
-}
-
-/**
- * Recodifica o trecho num MP4 limpo: imagem e som começando juntos no
- * zero, no máximo MAX_FPS, sem edit list nem metadados. Vídeo cortado no
- * editor do WhatsApp costuma ter o áudio deslocado, e o ogg gerado dele não
- * toca na figurinha.
- * Se o som começar depois da imagem, o início é preenchido com silêncio
- * para continuar sincronizado.
- */
-async function renderCleanClip(inputPath, outputPath, limit) {
-  await run("ffmpeg", [
+async function renderWorkClip(
+  inputPath,
+  outputPath,
+  limit,
+  { withAudio = true } = {},
+) {
+  const side = `trunc(min(%s,${WORK_SIDE})/2)*2`;
+  const args = [
     "-nostdin",
     "-y",
     "-loglevel",
     "error",
+    // Margem para o som que começa um pouco depois da imagem.
+    "-t",
+    (limit + 1).toFixed(3),
     "-i",
     inputPath,
     "-map",
     "0:v:0",
-    "-map",
-    "0:a:0",
+  ];
+
+  if (withAudio) args.push("-map", "0:a:0");
+
+  args.push(
     "-t",
     limit.toFixed(3),
     "-vf",
-    "setpts=PTS-STARTPTS,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
-    "-fpsmax",
-    String(MAX_FPS),
-    "-af",
-    "aresample=48000:async=1:first_pts=0",
+    `setpts=PTS-STARTPTS,fps=${STICKER_FPS},scale='if(gt(iw,ih),-2,${side.replace("%s", "iw")})':'if(gt(iw,ih),${side.replace("%s", "ih")},-2)',format=yuv420p`,
     "-c:v",
     "libx264",
     "-preset",
-    "veryfast",
+    "ultrafast",
     "-crf",
-    "20",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "160k",
-    "-ac",
-    "2",
+    "18",
+  );
+
+  if (withAudio) {
+    args.push(
+      "-af",
+      "aresample=48000:async=1:first_pts=0",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "160k",
+      "-ac",
+      "2",
+    );
+  }
+
+  args.push(
     "-map_metadata",
     "-1",
     "-avoid_negative_ts",
     "make_zero",
-    "-movflags",
-    "+faststart",
     outputPath,
-  ]);
+  );
+
+  await run("ffmpeg", args);
 }
 
 /** Mesmos parâmetros do /sticker de vídeo, cortado em `limit` segundos. */
@@ -247,8 +203,19 @@ async function imageToAnimatedWebp(inputPath, outputPath, duration) {
 
   try {
     // O sharp lê qualquer formato de imagem, sem depender da extensão do
-    // arquivo baixado, e já endireita a foto pela orientação (EXIF).
-    await sharp(inputPath).rotate().png().toFile(pngPath);
+    // arquivo baixado, e já endireita a foto pela orientação (EXIF). A foto
+    // é reduzida (a figurinha tem 512x512): o ffmpeg lê o PNG de novo a cada
+    // quadro, e foto de câmera em tamanho cheio deixava tudo lento.
+    await sharp(inputPath)
+      .rotate()
+      .resize({
+        width: 1024,
+        height: 1024,
+        fit: "inside",
+        withoutEnlargement: true,
+      })
+      .png({ compressionLevel: 1 })
+      .toFile(pngPath);
 
     const crop = await blackBorderCropFilter(pngPath, { isImage: true });
 
@@ -287,43 +254,55 @@ async function imageToAnimatedWebp(inputPath, outputPath, duration) {
   }
 }
 
-/** Mesma figurinha de videoToAnimatedWebp, repetida até dar `duration`. */
+/**
+ * Mesma figurinha de videoToAnimatedWebp, repetida até dar `duration`. O
+ * vídeo passa antes pelo clipe de trabalho, então vídeo longo ou pesado não
+ * atrasa a figurinha.
+ */
 async function loopVideoToAnimatedWebp(inputPath, outputPath, duration) {
   const frames = AUDIO_STICKER_MAX_SECONDS * STICKER_FPS;
-  const crop = await blackBorderCropFilter(inputPath, {
-    maxSeconds: AUDIO_STICKER_MAX_SECONDS,
-  });
+  const clipPath = path.resolve(TEMP_DIR, getRandomName("mp4"));
 
-  await run("ffmpeg", [
-    "-nostdin",
-    "-y",
-    "-loglevel",
-    "error",
-    "-t",
-    String(AUDIO_STICKER_MAX_SECONDS),
-    "-i",
-    inputPath,
-    "-map",
-    "0:v:0",
-    "-vf",
-    `setpts=PTS-STARTPTS,fps=${STICKER_FPS},${crop}scale=350:350,loop=loop=-1:size=${frames},setpts=N/${STICKER_FPS}/TB`,
-    "-t",
-    duration.toFixed(3),
-    "-c:v",
-    "libwebp",
-    "-loop",
-    "0",
-    "-quality",
-    "8",
-    "-compression_level",
-    "6",
-    "-preset",
-    "picture",
-    "-an",
-    "-f",
-    "webp",
-    outputPath,
-  ]);
+  try {
+    await renderWorkClip(inputPath, clipPath, AUDIO_STICKER_MAX_SECONDS, {
+      withAudio: false,
+    });
+
+    const crop = await blackBorderCropFilter(clipPath, {
+      maxSeconds: AUDIO_STICKER_MAX_SECONDS,
+    });
+
+    await run("ffmpeg", [
+      "-nostdin",
+      "-y",
+      "-loglevel",
+      "error",
+      "-i",
+      clipPath,
+      "-map",
+      "0:v:0",
+      "-vf",
+      `setpts=PTS-STARTPTS,fps=${STICKER_FPS},${crop}scale=350:350,loop=loop=-1:size=${frames},setpts=N/${STICKER_FPS}/TB`,
+      "-t",
+      duration.toFixed(3),
+      "-c:v",
+      "libwebp",
+      "-loop",
+      "0",
+      "-quality",
+      "8",
+      "-compression_level",
+      "6",
+      "-preset",
+      "picture",
+      "-an",
+      "-f",
+      "webp",
+      outputPath,
+    ]);
+  } finally {
+    removeFileIfExists(clipPath);
+  }
 }
 
 /** Som em opus mono 48 kHz, o mesmo formato dos áudios do WhatsApp. */
@@ -445,7 +424,7 @@ export async function sendAudioSticker({
     );
   }
 
-  const renderedPath = path.resolve(TEMP_DIR, getRandomName("mp4"));
+  const clipPath = path.resolve(TEMP_DIR, getRandomName("mp4"));
   const webpPath = path.resolve(TEMP_DIR, getRandomName("webp"));
   const audioPath = path.resolve(TEMP_DIR, getRandomName("ogg"));
 
@@ -459,18 +438,13 @@ export async function sendAudioSticker({
       AUDIO_STICKER_MAX_SECONDS;
     const limit = Math.min(videoSeconds, AUDIO_STICKER_MAX_SECONDS);
 
-    // Só renderiza de novo (vídeo e som juntos, como um editor faz) quando
-    // o arquivo precisa; vídeo já certinho segue direto.
-    let sourcePath = videoPath;
-
-    if (await needsRender(videoPath)) {
-      await renderCleanClip(videoPath, renderedPath, limit);
-      sourcePath = renderedPath;
-    }
+    // Vídeo longo ou em alta vira primeiro um clipe pequeno só com os
+    // primeiros segundos; tarja, figurinha e som saem dele.
+    await renderWorkClip(videoPath, clipPath, limit);
 
     await Promise.all([
-      videoToAnimatedWebp(sourcePath, webpPath, limit),
-      toOpus(sourcePath, audioPath, limit),
+      videoToAnimatedWebp(clipPath, webpPath, limit),
+      toOpus(clipPath, audioPath, limit),
     ]);
 
     const audioSeconds =
@@ -486,7 +460,7 @@ export async function sendAudioSticker({
       metadata,
     });
   } finally {
-    removeFileIfExists(renderedPath);
+    removeFileIfExists(clipPath);
     removeFileIfExists(webpPath);
     removeFileIfExists(audioPath);
   }
@@ -522,33 +496,46 @@ export async function sendCustomSoundSticker({
 
   try {
     const limit = Math.min(duration, AUDIO_STICKER_MAX_SECONDS);
+    const [soundSeconds, videoSeconds] = await Promise.all([
+      probeDuration(soundPath).catch(() => 0),
+      isImage ? 0 : probeDuration(mediaPath, "v:0").catch(() => 0),
+    ]);
 
-    await toOpus(soundPath, audioPath, limit, start);
-
-    const audioSeconds =
-      (await probeDuration(audioPath).catch(() => 0)) || limit;
-
-    if (isImage) {
-      // Pelo menos 1s, para o WebP nunca sair com um quadro só.
-      await imageToAnimatedWebp(
-        mediaPath,
-        webpPath,
-        Math.min(Math.max(audioSeconds, 1), AUDIO_STICKER_MAX_SECONDS),
-      );
-    } else {
-      const videoSeconds = await probeDuration(mediaPath, "v:0").catch(() => 0);
-
-      // GIF curto se repete até o som acabar; vídeo maior que o som aparece
-      // inteiro (até o limite).
-      await loopVideoToAnimatedWebp(
-        mediaPath,
-        webpPath,
-        Math.min(
-          Math.max(audioSeconds, videoSeconds),
-          AUDIO_STICKER_MAX_SECONDS,
-        ),
+    if (soundSeconds && soundSeconds - start < 0.5) {
+      throw new WarningError(
+        "Esse som acaba antes do trecho escolhido! Escolha um tempo menor.",
       );
     }
+
+    // Tamanho do trecho já se sabe pela duração do som, então o áudio e a
+    // figurinha são feitos ao mesmo tempo.
+    const expectedSeconds = soundSeconds
+      ? Math.min(soundSeconds - start, limit)
+      : limit;
+
+    await Promise.all([
+      toOpus(soundPath, audioPath, limit, start),
+      isImage
+        ? // Pelo menos 1s, para o WebP nunca sair com um quadro só.
+          imageToAnimatedWebp(
+            mediaPath,
+            webpPath,
+            Math.min(Math.max(expectedSeconds, 1), AUDIO_STICKER_MAX_SECONDS),
+          )
+        : // GIF curto se repete até o som acabar; vídeo maior que o som
+          // aparece inteiro (até o limite).
+          loopVideoToAnimatedWebp(
+            mediaPath,
+            webpPath,
+            Math.min(
+              Math.max(expectedSeconds, videoSeconds),
+              AUDIO_STICKER_MAX_SECONDS,
+            ),
+          ),
+    ]);
+
+    const audioSeconds =
+      (await probeDuration(audioPath).catch(() => 0)) || expectedSeconds;
 
     return await relayAudioSticker({
       socket,

@@ -13,6 +13,7 @@ import { getPrefix } from "../utils/database.js";
 import {
   baileysIs,
   formatCommand,
+  getContent,
   formatSecondsToMinutesAndSeconds,
   getRandomName,
   removeFileIfExists,
@@ -23,6 +24,7 @@ import { buildStickerMetadata } from "../utils/stickerMetadata.js";
 import {
   AUDIO_STICKER_MAX_SECONDS,
   hasAudioStream,
+  sendAudioSticker,
   sendCustomSoundSticker,
 } from "./audioSticker.js";
 import { runQueuedJob } from "./download-queue.js";
@@ -123,15 +125,17 @@ const RETRY_HINT = "Responda a pergunta de novo para tentar outro som.";
  * yt-dlp e ffmpeg ao mesmo tempo, e a fila cuida da conexão que cai.
  *
  * @param {CommandHandleProps} props
- * @param {(props: CommandHandleProps) => Promise<void>} work
+ * @param {(props: CommandHandleProps) => Promise<boolean | void>} work
+ * devolve false quando não enviou figurinha (aí não reage com ✅)
  * @param {{onFailure?: () => void}} [options] onFailure: chamado quando dá
  * errado (o caminho guiado libera a pergunta para tentar outro som)
  */
 function queueSticker(props, work, { onFailure } = {}) {
   return runQueuedJob(props, async (current) => {
     try {
-      await work(current);
-      await current.sendSuccessReact();
+      if ((await work(current)) !== false) {
+        await current.sendSuccessReact();
+      }
     } catch (error) {
       if (!onFailure) {
         if (error instanceof WarningError || error instanceof InvalidParameterError) {
@@ -189,12 +193,47 @@ export async function sendStickerWithSong(props, mediaMessage, text, options) {
     let soundPath = null;
 
     try {
-      soundPath = await downloadFromYouTube({ url: song.url, type: "audio" });
+      // Só o áudio, sem converter para mp3: só uns segundos vão ser usados.
+      soundPath = await downloadFromYouTube({ url: song.url, type: "sound" });
       await sendSticker(current, mediaMessage, { soundPath, start, duration });
     } finally {
       removeFileIfExists(soundPath);
     }
   }, options);
+}
+
+/**
+ * /fsom num vídeo sem música escolhida: usa o som do próprio vídeo. Vídeo
+ * sem som faz o bot perguntar qual som usar. Roda na fila, como o resto do
+ * /fsom: vídeo longo demora, e a figurinha chega mesmo se a conexão cair
+ * no meio.
+ *
+ * @param {CommandHandleProps} props
+ */
+export function sendStickerWithOwnSound(props) {
+  return queueSticker(props, async (current) => {
+    let videoPath = null;
+
+    try {
+      videoPath = await current.downloadVideo(current.webMessage, getRandomName());
+
+      if (!(await hasAudioStream(videoPath))) {
+        await askForSound(current);
+        return false;
+      }
+
+      await sendAudioSticker({
+        socket: current.socket,
+        remoteJid: current.remoteJid,
+        webMessage: current.webMessage,
+        videoPath,
+        seconds: Number(getContent(current.webMessage, "video")?.seconds) || 0,
+        metadata: buildStickerMetadata(current.webMessage, current.userLid),
+      });
+    } finally {
+      removeFileIfExists(videoPath);
+    }
+  });
 }
 
 /** Som de um áudio ou vídeo que a pessoa mandou na resposta. */
@@ -242,7 +281,7 @@ export async function askForSound({
     `🔊 *Qual som você quer?*
 
 *Responda esta mensagem* com:
-🎤 um áudio
+🎤 um áudio (pode só gravar e mandar)
 🎬 um vídeo com som
 🎵 o nome da música (ex: evidências 1:05)
 
@@ -270,6 +309,35 @@ function repliedMessageId(webMessage) {
 }
 
 /**
+ * Áudio mandado sem responder a pergunta (a pessoa gravou direto): vale
+ * para o pedido mais recente dela nesse chat, se ainda estiver no prazo.
+ */
+async function findLooseAudioRequest(props) {
+  const { socket, remoteJid, webMessage } = props;
+
+  if (!webMessage.message?.audioMessage || repliedMessageId(webMessage)) {
+    return null;
+  }
+
+  const now = Date.now();
+  const candidates = [...requests].filter(
+    ([key, request]) =>
+      key.startsWith(`${remoteJid}|`) &&
+      now - request.createdAt <= REQUEST_TTL_MS,
+  );
+
+  if (!candidates.length) return null;
+
+  const sender = await getSenderPlayerId(socket, webMessage);
+  const [key] =
+    candidates
+      .filter(([, request]) => request.owner === sender)
+      .sort(([, a], [, b]) => b.createdAt - a.createdAt)[0] || [];
+
+  return key || null;
+}
+
+/**
  * Trata a mensagem se ela for a resposta de quem pediu a figurinha.
  *
  * @param {CommandHandleProps} props
@@ -280,7 +348,13 @@ export async function handleSoundReply(props) {
 
   if (!requests.size) return false;
 
-  const key = `${remoteJid}|${repliedMessageId(webMessage)}`;
+  let key = `${remoteJid}|${repliedMessageId(webMessage)}`;
+
+  if (!requests.has(key)) {
+    key = await findLooseAudioRequest(props);
+    if (!key) return false;
+  }
+
   const request = requests.get(key);
 
   if (!request) return false;

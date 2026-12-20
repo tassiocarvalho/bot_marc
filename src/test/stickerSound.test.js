@@ -113,6 +113,29 @@ describe("resposta à pergunta do /fsom", () => {
     }
   });
 
+  it("áudio sem responder só vale para quem pediu, no prazo", async () => {
+    mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    await ask();
+
+    const audio = (participant, contextInfo) => ({
+      key: key(participant),
+      message: { audioMessage: { ptt: true, ...(contextInfo && { contextInfo }) } },
+    });
+
+    // Áudio de outra pessoa, ou respondendo outra mensagem, segue normal.
+    assert.equal(await handleSoundReply(createProps(audio("222@lid"))), false);
+    assert.equal(
+      await handleSoundReply(
+        createProps(audio(OWNER, { stanzaId: "OUTRA", quotedMessage: {} })),
+      ),
+      false,
+    );
+
+    // Fora do prazo, áudio solto não é tomado pelo /fsom (pode ser conversa).
+    mock.timers.tick(4 * 60_000);
+    assert.equal(await handleSoundReply(createProps(audio(OWNER))), false);
+  });
+
   it("avisa quando o pedido expirou", async () => {
     mock.timers.enable({ apis: ["Date"], now: Date.now() });
     await ask();
