@@ -6,7 +6,7 @@
 import axios from "axios";
 import { delay, downloadContentFromMessage } from "baileys";
 import { writeFile } from "fs/promises";
-import { exec } from "node:child_process";
+import { exec } from "./heavyProcess.js";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";

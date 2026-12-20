@@ -6,7 +6,7 @@
  *
  * @author bot_marc
  */
-import { execFile } from "node:child_process";
+import { execFile } from "../utils/heavyProcess.js";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";

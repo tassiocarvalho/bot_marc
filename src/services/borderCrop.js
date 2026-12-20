@@ -14,7 +14,7 @@
  *
  * @author bot_marc
  */
-import { execFile } from "node:child_process";
+import { execFile } from "../utils/heavyProcess.js";
 import sharp from "sharp";
 import { errorLog, infoLog } from "../utils/logger.js";
 

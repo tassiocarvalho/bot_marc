@@ -8,7 +8,7 @@
  *
  * @author bot_marc
  */
-import { execFile } from "node:child_process";
+import { execFile } from "../utils/heavyProcess.js";
 import path from "node:path";
 import { TEMP_DIR } from "../config.js";
 import { getRandomName, removeFileIfExists } from "../utils/index.js";

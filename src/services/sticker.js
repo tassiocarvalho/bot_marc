@@ -3,7 +3,7 @@
  *
  * @author bot_marc
  */
-import { exec } from "child_process";
+import { exec } from "../utils/heavyProcess.js";
 import webp from "node-webpmux";
 import fs from "node:fs";
 import path from "node:path";

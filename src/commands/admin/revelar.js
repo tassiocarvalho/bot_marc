@@ -1,4 +1,4 @@
-import { exec } from "node:child_process";
+import { exec } from "../../utils/heavyProcess.js";
 import fs from "node:fs";
 import path from "node:path";
 import { PREFIX, TEMP_DIR } from "../../config.js";

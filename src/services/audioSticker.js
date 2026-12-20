@@ -14,7 +14,7 @@ import {
   generateWAMessageContent,
   generateWAMessageFromContent,
 } from "baileys";
-import { execFile } from "node:child_process";
+import { execFile } from "../utils/heavyProcess.js";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";

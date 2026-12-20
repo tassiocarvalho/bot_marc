@@ -3,7 +3,7 @@
  *
  * @author bot_marc
  */
-import { exec } from "child_process";
+import { exec } from "../utils/heavyProcess.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
