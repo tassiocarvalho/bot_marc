@@ -542,58 +542,89 @@ function findDownloadedFile(basePath) {
 }
 
 /**
- * Só o som, do jeito que o YouTube manda (m4a/webm), sem converter para mp3.
- * Serve para quem vai cortar um trecho depois (figurinha com som): converter
- * a música inteira só para usar 10 segundos é tempo perdido.
+ * Busca (nome ou link do YouTube) e baixa só o som numa chamada só do
+ * yt-dlp: buscar e depois baixar abria o vídeo duas vezes e dobrava a espera.
+ * Live e vídeo maior que `maxSeconds` são pulados pelo próprio yt-dlp.
+ *
+ * @param {string} input nome da música ou link do YouTube
+ * @param {{maxSeconds: number}} options
+ * @returns {Promise<{title: string, durationInSeconds: number, url: string,
+ * filePath: string} | null>} null quando nada passou: sem resultado, live ou
+ * longo demais (use findOnYouTube para saber o motivo)
  */
-async function downloadYouTubeSound(url) {
+export async function downloadYouTubeSoundFor(input, { maxSeconds }) {
+  const text = input.trim();
+  let target = `ytsearch1:${text}`;
+
+  if (LOOKS_LIKE_LINK.test(text)) {
+    target = parseYouTubeUrl(text.split(/\s+/)[0]);
+
+    if (!target) {
+      throw new WarningError("Só consigo baixar links do YouTube!");
+    }
+  }
+
   const basePath = path.resolve(TEMP_DIR, getRandomName());
   const removePartials = () => {
     const file = findDownloadedFile(basePath);
     if (file) fs.rmSync(file, { force: true });
   };
 
-  await runYtDlpWithFallback(
+  const output = await runYtDlpWithFallback(
     [
       ...buildAuthArgs(),
       "--no-playlist",
+      "--playlist-items",
+      "1",
       "--force-ipv4",
       "--no-warnings",
       "--no-progress",
       "--quiet",
-      "--output",
-      `${basePath}.%(ext)s`,
+      "--no-simulate",
+      "--print",
+      `video:${["%(title)s", "%(duration)s", "%(webpage_url)s"].join(SEPARATOR)}`,
+      "--match-filter",
+      `!is_live & duration <= ${Math.floor(maxSeconds)}`,
       "--format",
       "bestaudio[ext=m4a]/bestaudio/best",
       "--max-filesize",
       VIDEO_MAX_FILESIZE,
-      url,
+      "--output",
+      `${basePath}.%(ext)s`,
+      target,
     ],
-    {
-      beforeRetry: removePartials,
-      validate: () => !!findDownloadedFile(basePath),
-    },
+    { beforeRetry: removePartials },
   );
 
+  const [title, duration, url] = String(output || "")
+    .split("\n")[0]
+    .split(SEPARATOR);
   const filePath = findDownloadedFile(basePath);
+
+  if (!url) {
+    removePartials();
+    return null;
+  }
 
   if (!filePath) {
     throw new Error("O áudio passou do limite de tamanho ou não pôde ser baixado.");
   }
 
-  return filePath;
+  return {
+    title,
+    durationInSeconds: Number.parseInt(duration, 10) || 0,
+    url,
+    filePath,
+  };
 }
 
 /**
- * Baixa um vídeo do YouTube como mp3 ou mp4 na pasta temporária. `sound` é
- * só o áudio, sem converter (ver downloadYouTubeSound).
+ * Baixa um vídeo do YouTube como mp3 ou mp4 na pasta temporária.
  *
- * @param {{url: string, type: "audio" | "video" | "sound"}} params
+ * @param {{url: string, type: "audio" | "video"}} params
  * @returns {Promise<string>} Caminho do arquivo baixado.
  */
 export async function downloadFromYouTube({ url, type }) {
-  if (type === "sound") return downloadYouTubeSound(url);
-
   const isAudio = type === "audio";
   const extension = isAudio ? "mp3" : "mp4";
   const basePath = path.resolve(TEMP_DIR, getRandomName());

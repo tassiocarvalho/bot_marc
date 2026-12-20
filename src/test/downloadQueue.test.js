@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { EventEmitter } from "node:events";
 import {
   connectDownloadQueue,
+  deleteLinkMessages,
   runInDownloadQueue,
   withDownloadQueue,
   withQuotedLink,
@@ -179,4 +180,67 @@ describe("link da mensagem respondida", () => {
     assert.equal(withQuotedLink(props("", "bom dia grupo"), isX).fullArgs, "");
   });
 
+});
+
+describe("apagar o link depois do download", () => {
+  const GROUP = "120363000000000000@g.us";
+  const commandKey = { remoteJid: GROUP, id: "CMD", participant: "111@lid" };
+
+  const setup = ({ remoteJid = GROUP, fullArgs = "", quoted = null } = {}) => {
+    const deleted = [];
+    const socket = {
+      user: { id: "5511999999999:3@s.whatsapp.net", lid: "999:3@lid" },
+      sendMessage: async (_jid, { delete: key }) => deleted.push(key),
+    };
+    const text = quoted ? "extendedTextMessage" : "conversation";
+    const webMessage = {
+      key: { ...commandKey, remoteJid },
+      message: quoted
+        ? { [text]: { text: `/x ${fullArgs}`, contextInfo: quoted } }
+        : { [text]: `/x ${fullArgs}` },
+    };
+    const props = { socket, remoteJid, webMessage, fullArgs, replyText: "" };
+
+    return { deleted, props };
+  };
+
+  it("apaga o comando que veio com o link", async () => {
+    const { deleted, props } = setup({ fullArgs: "https://x.com/u/status/1" });
+    await deleteLinkMessages(props, props);
+    assert.deepEqual(deleted, [commandKey]);
+  });
+
+  it("respondendo o link, apaga só a mensagem do link", async () => {
+    const quoted = { stanzaId: "LINK", participant: "222@lid" };
+    const { deleted, props } = setup({ quoted });
+    await deleteLinkMessages(props, { ...props, fullArgs: "https://x.com/u/status/1" });
+    assert.deepEqual(deleted, [
+      { remoteJid: GROUP, id: "LINK", participant: "222@lid", fromMe: false },
+    ]);
+  });
+
+  it("link mandado pelo próprio bot é apagado como dele", async () => {
+    const quoted = { stanzaId: "LINK", participant: "999@lid" };
+    const { deleted, props } = setup({ quoted });
+    await deleteLinkMessages(props, { ...props, fullArgs: "https://x.com/u/status/1" });
+    assert.equal(deleted[0].fromMe, true);
+  });
+
+  it("não apaga busca por nome nem nada no privado", async () => {
+    const search = setup({ fullArgs: "evidências chitãozinho" });
+    await deleteLinkMessages(search.props, search.props);
+    assert.deepEqual(search.deleted, []);
+
+    const pv = setup({ remoteJid: "5511888888888@s.whatsapp.net", fullArgs: "https://x.com/u/status/1" });
+    await deleteLinkMessages(pv.props, pv.props);
+    assert.deepEqual(pv.deleted, []);
+  });
+
+  it("sem ser admin, só registra e segue", async () => {
+    const { props } = setup({ fullArgs: "https://x.com/u/status/1" });
+    props.socket.sendMessage = async () => {
+      throw new Error("not-authorized");
+    };
+    await deleteLinkMessages(props, props);
+  });
 });

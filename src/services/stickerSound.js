@@ -23,12 +23,13 @@ import { getSenderPlayerId } from "../utils/playerId.js";
 import { buildStickerMetadata } from "../utils/stickerMetadata.js";
 import {
   AUDIO_STICKER_MAX_SECONDS,
+  createStepTimer,
   hasAudioStream,
   sendAudioSticker,
   sendCustomSoundSticker,
 } from "./audioSticker.js";
 import { runQueuedJob } from "./download-queue.js";
-import { downloadFromYouTube, findOnYouTube } from "./ytdlp.js";
+import { downloadYouTubeSoundFor, findOnYouTube } from "./ytdlp.js";
 
 export const SOUND_STICKER_COMMANDS = [
   "fsom",
@@ -95,7 +96,7 @@ export function parseSoundRequest(text) {
 }
 
 /** Baixa a mídia, junta com o som e envia a figurinha. */
-async function sendSticker(props, mediaMessage, sound) {
+async function sendSticker(props, mediaMessage, sound, timer) {
   const isImage = baileysIs(mediaMessage, "image");
   let mediaPath = null;
 
@@ -103,8 +104,10 @@ async function sendSticker(props, mediaMessage, sound) {
     mediaPath = isImage
       ? await props.downloadImage(mediaMessage, getRandomName())
       : await props.downloadVideo(mediaMessage, getRandomName());
+    timer.step(isImage ? "baixar foto" : "baixar vídeo");
 
     await sendCustomSoundSticker({
+      timer,
       ...sound,
       socket: props.socket,
       remoteJid: props.remoteJid,
@@ -170,32 +173,47 @@ export async function sendStickerWithSong(props, mediaMessage, text, options) {
   const { query, start, duration } = parseSoundRequest(text);
 
   await queueSticker(props, async (current) => {
-    const song = await findOnYouTube(query);
-
-    if (!song) {
-      throw new WarningError("Não encontrei nenhuma música com esse nome!");
-    }
-
-    const length = formatSecondsToMinutesAndSeconds(song.durationInSeconds);
-
-    if (song.durationInSeconds > MAX_DOWNLOAD_DURATION_IN_MINUTES * 60) {
-      throw new WarningError(
-        `Só uso músicas de até ${MAX_DOWNLOAD_DURATION_IN_MINUTES} minutos! "${song.title}" tem ${length}.`,
-      );
-    }
-
-    if (song.durationInSeconds && start >= song.durationInSeconds) {
-      throw new WarningError(
-        `"${song.title}" só tem ${length}. Escolha um tempo antes disso!`,
-      );
-    }
-
+    const timer = createStepTimer();
+    const maxSeconds = MAX_DOWNLOAD_DURATION_IN_MINUTES * 60;
     let soundPath = null;
 
     try {
-      // Só o áudio, sem converter para mp3: só uns segundos vão ser usados.
-      soundPath = await downloadFromYouTube({ url: song.url, type: "sound" });
-      await sendSticker(current, mediaMessage, { soundPath, start, duration });
+      // Busca e baixa só o som numa chamada só (sem converter para mp3: só
+      // uns segundos vão ser usados).
+      const song = await downloadYouTubeSoundFor(query, { maxSeconds });
+      timer.step("buscar e baixar música");
+
+      if (!song) {
+        // Nada passou: descobre o motivo para avisar direito (raro).
+        const found = await findOnYouTube(query);
+
+        if (!found) {
+          throw new WarningError("Não encontrei nenhuma música com esse nome!");
+        }
+
+        if (found.durationInSeconds > maxSeconds) {
+          throw new WarningError(
+            `Só uso músicas de até ${MAX_DOWNLOAD_DURATION_IN_MINUTES} minutos! "${found.title}" tem ${formatSecondsToMinutesAndSeconds(found.durationInSeconds)}.`,
+          );
+        }
+
+        throw new WarningError("Não consegui baixar essa música! Tente outra.");
+      }
+
+      soundPath = song.filePath;
+
+      if (song.durationInSeconds && start >= song.durationInSeconds) {
+        throw new WarningError(
+          `"${song.title}" só tem ${formatSecondsToMinutesAndSeconds(song.durationInSeconds)}. Escolha um tempo antes disso!`,
+        );
+      }
+
+      await sendSticker(
+        current,
+        mediaMessage,
+        { soundPath, start, duration },
+        timer,
+      );
     } finally {
       removeFileIfExists(soundPath);
     }
@@ -212,10 +230,12 @@ export async function sendStickerWithSong(props, mediaMessage, text, options) {
  */
 export function sendStickerWithOwnSound(props) {
   return queueSticker(props, async (current) => {
+    const timer = createStepTimer();
     let videoPath = null;
 
     try {
       videoPath = await current.downloadVideo(current.webMessage, getRandomName());
+      timer.step("baixar vídeo");
 
       if (!(await hasAudioStream(videoPath))) {
         await askForSound(current);
@@ -229,6 +249,7 @@ export function sendStickerWithOwnSound(props) {
         videoPath,
         seconds: Number(getContent(current.webMessage, "video")?.seconds) || 0,
         metadata: buildStickerMetadata(current.webMessage, current.userLid),
+        timer,
       });
     } finally {
       removeFileIfExists(videoPath);
@@ -239,18 +260,20 @@ export function sendStickerWithOwnSound(props) {
 /** Som de um áudio ou vídeo que a pessoa mandou na resposta. */
 function sendStickerWithRecording(props, mediaMessage, options) {
   return queueSticker(props, async (current) => {
+    const timer = createStepTimer();
     let soundPath = null;
 
     try {
       soundPath = current.isAudio
         ? await current.downloadAudio(current.webMessage, getRandomName())
         : await current.downloadVideo(current.webMessage, getRandomName());
+      timer.step("baixar som");
 
       if (!(await hasAudioStream(soundPath))) {
         throw new WarningError("Esse vídeo não tem som!");
       }
 
-      await sendSticker(current, mediaMessage, { soundPath });
+      await sendSticker(current, mediaMessage, { soundPath }, timer);
     } finally {
       removeFileIfExists(soundPath);
     }

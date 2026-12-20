@@ -254,6 +254,90 @@ export function withQuotedLink(props, isAccepted) {
   return link ? { ...props, fullArgs: link, args: [link] } : props;
 }
 
+/** Envios que entregam o download (a capa do /play vem por URL e não conta). */
+const MEDIA_SENDERS = [
+  "sendVideoFromFile",
+  "sendImageFromFile",
+  "sendGifFromFile",
+  "sendAudioFromFile",
+  "sendDocumentFromFile",
+];
+
+/** Marca quando o comando chegou a enviar o arquivo baixado. */
+function trackDelivery(props) {
+  const delivery = { delivered: false, props: { ...props } };
+
+  for (const name of MEDIA_SENDERS) {
+    if (typeof props[name] !== "function") continue;
+
+    delivery.props[name] = async (...args) => {
+      const result = await props[name](...args);
+      delivery.delivered = true;
+      return result;
+    };
+  }
+
+  return delivery;
+}
+
+const hasLink = (text) =>
+  String(text || "")
+    .split(/\s+/)
+    .some((word) => LOOKS_LIKE_LINK.test(word));
+
+const jidUser = (jid) => String(jid || "").split("@")[0].split(":")[0];
+
+/** contextInfo da mensagem respondida, seja o comando texto ou legenda. */
+function quotedContext(webMessage) {
+  for (const content of Object.values(webMessage?.message || {})) {
+    if (content?.contextInfo?.stanzaId) return content.contextInfo;
+  }
+
+  return null;
+}
+
+/**
+ * Depois de entregar o download no grupo, apaga as mensagens com o link: a do
+ * comando ("/x link") e, se o link veio da mensagem respondida, ela também.
+ * Só apaga mensagem com link; "/play nome da música" fica. Precisa do bot
+ * como admin: se não for, só registra no log.
+ *
+ * @param {CommandHandleProps} props como o comando chegou
+ * @param {CommandHandleProps} prepared depois de withQuotedLink
+ */
+export async function deleteLinkMessages(props, prepared) {
+  const { socket, remoteJid, webMessage } = props;
+
+  if (!remoteJid?.endsWith("@g.us") || !webMessage?.key?.id) return;
+
+  const keys = [];
+
+  if (hasLink(props.fullArgs)) keys.push(webMessage.key);
+
+  const quoted = quotedContext(webMessage);
+
+  if (prepared !== props && quoted) {
+    const ownIds = [socket?.user?.id, socket?.user?.lid].map(jidUser);
+
+    keys.push({
+      remoteJid,
+      id: quoted.stanzaId,
+      participant: quoted.participant,
+      fromMe: ownIds.includes(jidUser(quoted.participant)),
+    });
+  }
+
+  for (const key of keys) {
+    try {
+      await socket.sendMessage(remoteJid, { delete: key });
+    } catch (error) {
+      errorLog(
+        `Não consegui apagar a mensagem com o link (o bot é admin do grupo?): ${error.message}`,
+      );
+    }
+  }
+}
+
 /**
  * Coloca o handler de um comando de download na fila.
  * Sem texto (nem link na mensagem respondida) o comando só mostra o erro de
@@ -265,7 +349,14 @@ export function withQuotedLink(props, isAccepted) {
  * se um link é do site do comando (para achar o link na mensagem respondida)
  */
 export function withDownloadQueue(command, rawHandler, { isAccepted } = {}) {
-  const handler = (props) => rawHandler(withQuotedLink(props, isAccepted));
+  const handler = async (props) => {
+    const prepared = withQuotedLink(props, isAccepted);
+    const delivery = trackDelivery(prepared);
+
+    await rawHandler(delivery.props);
+
+    if (delivery.delivered) await deleteLinkMessages(props, prepared);
+  };
 
   handlers.set(command, handler);
 

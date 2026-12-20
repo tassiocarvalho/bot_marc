@@ -146,6 +146,8 @@ O grupo pode ser o número da lista do `/grupos` ou o ID (com ou sem `@g.us`).
 | `/pinterest link` | Foto, GIF ou vídeo de um pin do Pinterest |
 | `/x link` | Vídeo de post do X (Twitter) |
 
+O link pode vir no comando ou na mensagem respondida (responda o link com `/x`). No grupo, depois de entregar o download, o bot apaga a mensagem com o link (precisa ser admin).
+
 </details>
 
 <details>

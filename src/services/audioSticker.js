@@ -22,11 +22,35 @@ import { TEMP_DIR } from "../config.js";
 import { WarningError } from "../errors/index.js";
 import "../utils/audioStickerProto.js";
 import { getRandomName, removeFileIfExists } from "../utils/index.js";
-import { errorLog } from "../utils/logger.js";
+import { errorLog, infoLog } from "../utils/logger.js";
 import { blackBorderCropFilter } from "./borderCrop.js";
 import { addStickerMetadata } from "./sticker.js";
 
 export const AUDIO_STICKER_MAX_SECONDS = 10;
+
+/**
+ * Cronômetro das etapas do /fsom, para o log mostrar onde o tempo foi:
+ * "Figurinha com som pronta em 12.3s (baixar 2.1s, clipe 5.0s, ...)".
+ */
+export function createStepTimer() {
+  const startedAt = Date.now();
+  let last = startedAt;
+  const steps = [];
+  const seconds = (ms) => (ms / 1000).toFixed(1);
+
+  return {
+    step(label) {
+      const now = Date.now();
+      steps.push(`${label} ${seconds(now - last)}s`);
+      last = now;
+    },
+    log(title) {
+      infoLog(
+        `${title} em ${seconds(Date.now() - startedAt)}s (${steps.join(", ")})`,
+      );
+    },
+  };
+}
 
 const AUDIO_MIMETYPE = "audio/ogg; codecs=opus";
 const FFMPEG_TIMEOUT_MS = 2 * 60_000;
@@ -112,6 +136,10 @@ async function renderWorkClip(
     "-y",
     "-loglevel",
     "error",
+    // O filtro de suavização do decodificador é o que mais pesa, e não faz
+    // diferença numa figurinha de 350x350.
+    "-skip_loop_filter",
+    "all",
     // Margem para o som que começa um pouco depois da imagem.
     "-t",
     (limit + 1).toFixed(3),
@@ -417,6 +445,7 @@ export async function sendAudioSticker({
   videoPath,
   seconds,
   metadata,
+  timer = createStepTimer(),
 }) {
   if (!(await hasAudioStream(videoPath))) {
     throw new WarningError(
@@ -441,16 +470,18 @@ export async function sendAudioSticker({
     // Vídeo longo ou em alta vira primeiro um clipe pequeno só com os
     // primeiros segundos; tarja, figurinha e som saem dele.
     await renderWorkClip(videoPath, clipPath, limit);
+    timer.step("clipe");
 
     await Promise.all([
       videoToAnimatedWebp(clipPath, webpPath, limit),
       toOpus(clipPath, audioPath, limit),
     ]);
+    timer.step("figurinha e som");
 
     const audioSeconds =
       (await probeDuration(audioPath).catch(() => 0)) || limit;
 
-    return await relayAudioSticker({
+    const sent = await relayAudioSticker({
       socket,
       remoteJid,
       webMessage,
@@ -459,6 +490,11 @@ export async function sendAudioSticker({
       audioSeconds,
       metadata,
     });
+
+    timer.step("envio");
+    timer.log("Figurinha com som pronta");
+
+    return sent;
   } finally {
     removeFileIfExists(clipPath);
     removeFileIfExists(webpPath);
@@ -490,6 +526,7 @@ export async function sendCustomSoundSticker({
   start = 0,
   duration = AUDIO_STICKER_MAX_SECONDS,
   metadata,
+  timer = createStepTimer(),
 }) {
   const webpPath = path.resolve(TEMP_DIR, getRandomName("webp"));
   const audioPath = path.resolve(TEMP_DIR, getRandomName("ogg"));
@@ -534,10 +571,12 @@ export async function sendCustomSoundSticker({
           ),
     ]);
 
+    timer.step("figurinha e som");
+
     const audioSeconds =
       (await probeDuration(audioPath).catch(() => 0)) || expectedSeconds;
 
-    return await relayAudioSticker({
+    const sent = await relayAudioSticker({
       socket,
       remoteJid,
       webMessage,
@@ -546,6 +585,11 @@ export async function sendCustomSoundSticker({
       audioSeconds,
       metadata,
     });
+
+    timer.step("envio");
+    timer.log("Figurinha com som pronta");
+
+    return sent;
   } finally {
     removeFileIfExists(webpPath);
     removeFileIfExists(audioPath);
