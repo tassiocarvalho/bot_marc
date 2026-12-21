@@ -110,28 +110,33 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}corno 🐂
 ▢ • ${prefix}dado
 ▢ • ${prefix}dama ♟️
-▢ • ${prefix}diario 🎁
 ▢ • ${prefix}forca 🪢
 ▢ • ${prefix}fuzilar 🪖
 ▢ • ${prefix}gay 🏳️‍🌈
-▢ • ${prefix}gold 🪙
 ▢ • ${prefix}jantar
 ▢ • ${prefix}lesbica 👭
 ▢ • ${prefix}lutar
 ▢ • ${prefix}matar
-▢ • ${prefix}peixe 🎣
-▢ • ${prefix}pet 🐾
 ▢ • ${prefix}petista 🚩
 ▢ • ${prefix}ppt ✊✋✌️
 ▢ • ${prefix}rankgay 🏳️‍🌈
-▢ • ${prefix}rankgold 🪙
-▢ • ${prefix}rankpesca 🎣
-▢ • ${prefix}roubar 🦹
-▢ • ${prefix}escudo 🛡️
 ▢ • ${prefix}socar
 ▢ • ${prefix}velha ❌⭕
 ▢
 ╰━━─「🎡」─━━
+
+╭━━⪩ GOLD & ECONOMIA 🪙 ⪨━━
+▢
+▢ • ${prefix}gold 🪙 (seu saldo)
+▢ • ${prefix}diario 🎁 (presente do dia)
+▢ • ${prefix}peixe 🎣 (pesca e ganha gold)
+▢ • ${prefix}pet 🐾 (cuida e ganha gold)
+▢ • ${prefix}roubar 🦹 (rouba gold de alguém)
+▢ • ${prefix}escudo 🛡️ (imune a roubo)
+▢ • ${prefix}rankgold 🪙 (mais ricos)
+▢ • ${prefix}rankpesca 🎣 (maiores pescadores)
+▢
+╰━━─「💰」─━━
 
 
 ╭━━⪩ CANVAS ⪨━━
