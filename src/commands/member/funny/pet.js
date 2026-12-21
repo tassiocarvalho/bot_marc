@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import { BOT_EMOJI, PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
+import { addGold } from "../../../services/gold.js";
 import { renderPetSticker } from "../../../services/pet-art.js";
 import {
   SPECIES,
@@ -32,6 +33,9 @@ import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId, resolvePlayerId, splitWords } from "../../../utils/playerId.js";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
+
+// Fração dos pontos ganhos com o pet que também vira gold do grupo.
+const PET_GOLD_RATE = 0.5;
 
 const ACTION_ALIASES = {
   comer: "comer", alimentar: "comer", comida: "comer", racao: "comer", ração: "comer",
@@ -142,7 +146,18 @@ export default {
         throw new WarningError(fix(result.error));
       }
       await sendPetSticker(result.pet, result.mood);
-      return sendReply(fix(result.text));
+
+      // Parte dos pontos ganhos com o pet vira gold do grupo.
+      let goldNote = "";
+      if (result.earned > 0) {
+        const goldEarned = Math.floor(result.earned * PET_GOLD_RATE);
+        if (goldEarned > 0) {
+          addGold(remoteJid, owner, goldEarned);
+          goldNote = `\n🪙 +${goldEarned} gold`;
+        }
+      }
+
+      return sendReply(fix(result.text) + goldNote);
     };
 
     if (ACTION_ALIASES[action]) {

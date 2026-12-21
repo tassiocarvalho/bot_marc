@@ -336,6 +336,7 @@ export function doAction(groupId, ownerId, action, now = Date.now()) {
   const pet = loadPet(groupId, ownerId, now);
   if (!pet) return { error: "NO_PET" };
 
+  const pontosAntes = pet.pontos;
   const s = pet.status;
   const name = pet.nome;
   const isCat = pet.especie === "gato";
@@ -453,7 +454,7 @@ export function doAction(groupId, ownerId, action, now = Date.now()) {
   }
 
   savePet(pet);
-  return { pet, mood: config.mood, text };
+  return { pet, mood: config.mood, text, earned: pet.pontos - pontosAntes };
 }
 
 export function wakeUp(groupId, ownerId, now = Date.now()) {
@@ -473,6 +474,7 @@ export function claimDaily(groupId, ownerId, now = Date.now()) {
   const pet = loadPet(groupId, ownerId, now);
   if (!pet) return { error: "NO_PET" };
 
+  const pontosAntes = pet.pontos;
   const today = dayKey(now);
   if (pet.diario.ultimo === today) {
     savePet(pet);
@@ -494,6 +496,7 @@ export function claimDaily(groupId, ownerId, now = Date.now()) {
     pet,
     mood: moodWhileAwake(pet, now, "amor"),
     text: `🎁 *Presente diário!* ${pet.nome} ${giver} *+${earned} pts*\n🔥 Sequência: ${pet.diario.sequencia} dia(s) — volte amanhã pra ganhar mais!${levelUp}`,
+    earned: pet.pontos - pontosAntes,
   };
 }
 

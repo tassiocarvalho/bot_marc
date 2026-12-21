@@ -4,6 +4,14 @@ assets/auth/baileys
 assets/temp/
 assets/temp/wa-logs.txt
 
+# Chaves SSH / PEM da VM - NUNCA versionar
+pem/
+*.pem
+*.key
+
+# Config pessoal do Claude Code (permissões locais)
+.claude/settings.local.json
+
 # Credenciais do yt-dlp - NUNCA versionar
 cookies.txt
 *cookies*.txt
@@ -23,6 +31,8 @@ assets/auth/baileys.bak-*/
 bot.log
 database/hangman-ranking.json
 database/tic-tac-toe-ranking.json
+database/fishing-ranking.json
+database/gold.json
 
 # Capturas do navegador (Playwright MCP)
 .playwright-mcp/
@@ -33,3 +43,6 @@ database/subscriptions.json.tmp
 
 # Imagem do /menu de cada grupo (/set-menu-image)
 database/menu-images/
+
+# Pasta local (fora do git)
+local/

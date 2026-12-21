@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import {
+  DAILY_BASE,
+  DAILY_STREAK_STEP,
+  GIFT_JACKPOT_MULT,
+  GIFT_MIN,
+  ROB_CAP,
+  ROB_FINE,
+  SHIELD_COST,
+  addGold,
+  buyShield,
+  claimDailyGift,
+  claimMessageDaily,
+  getGold,
+  getRanking,
+  hasShield,
+  robPlayer,
+  setGoldFile,
+} from "../services/gold.js";
+
+const G = "120363000000000000@g.us";
+const A = "111@lid";
+const B = "222@lid";
+const DAY = 24 * 60 * 60 * 1000;
+// Meio-dia UTC: o dia em America/Sao_Paulo é estável.
+const T = new Date("2025-06-02T15:00:00Z").getTime();
+
+let tmpFile;
+
+beforeEach(() => {
+  tmpFile = path.join(
+    fs.mkdtempSync(path.join(os.tmpdir(), "gold-")),
+    "gold.json",
+  );
+  setGoldFile(tmpFile);
+});
+
+afterEach(() => {
+  fs.rmSync(path.dirname(tmpFile), { recursive: true, force: true });
+});
+
+describe("gold: ganhos", () => {
+  it("daily da 1ª mensagem: 1x por dia, com sequência", () => {
+    const first = claimMessageDaily(G, A, T);
+    assert.equal(first.earned, DAILY_BASE);
+    assert.equal(first.streak, 1);
+
+    assert.equal(claimMessageDaily(G, A, T), null, "2ª vez no mesmo dia");
+
+    const next = claimMessageDaily(G, A, T + DAY);
+    assert.equal(next.streak, 2);
+    assert.equal(next.earned, DAILY_BASE + DAILY_STREAK_STEP);
+
+    const skipped = claimMessageDaily(G, A, T + 3 * DAY);
+    assert.equal(skipped.streak, 1, "pular um dia zera a sequência");
+  });
+
+  it("addGold nunca deixa o saldo negativo", () => {
+    addGold(G, A, 100);
+    assert.equal(getGold(G, A), 100);
+    addGold(G, A, -1000);
+    assert.equal(getGold(G, A), 0);
+  });
+
+  it("presente diário: 1x por dia, com jackpot", () => {
+    const real = Math.random;
+    Math.random = () => 0;
+    try {
+      const gift = claimDailyGift(G, A, T);
+      assert.equal(gift.jackpot, true);
+      assert.equal(gift.earned, GIFT_MIN * GIFT_JACKPOT_MULT);
+      assert.deepEqual(claimDailyGift(G, A, T), { error: "ALREADY" });
+    } finally {
+      Math.random = real;
+    }
+  });
+});
+
+describe("gold: escudo", () => {
+  it("compra, cobra o gold e expira", () => {
+    addGold(G, A, 1000);
+    const result = buyShield(G, A, T);
+    assert.equal(result.cost, SHIELD_COST);
+    assert.equal(getGold(G, A), 1000 - SHIELD_COST);
+    assert.equal(hasShield(G, A, T), true);
+    assert.equal(hasShield(G, A, T + 100 * 60 * 60 * 1000), false);
+  });
+
+  it("sem gold suficiente não compra", () => {
+    const result = buyShield(G, A, T);
+    assert.equal(result.error, "NO_GOLD");
+  });
+});
+
+describe("gold: roubo", () => {
+  it("não deixa roubar a si mesmo", () => {
+    assert.equal(robPlayer(G, A, A, T).outcome, "SELF");
+  });
+
+  it("escudo do alvo bloqueia o roubo", () => {
+    addGold(G, A, 1000);
+    buyShield(G, A, T);
+    addGold(G, B, 1000);
+    assert.equal(robPlayer(G, B, A, T).outcome, "SHIELDED");
+  });
+
+  it("sucesso transfere gold (até o teto), aplica cooldown e graça", () => {
+    const real = Math.random;
+    Math.random = () => 0;
+    try {
+      addGold(G, B, 1000);
+      const before = getGold(G, B);
+      const result = robPlayer(G, A, B, T);
+      assert.equal(result.outcome, "SUCCESS");
+      assert.ok(result.stolen >= 1 && result.stolen <= ROB_CAP);
+      assert.equal(getGold(G, B), before - result.stolen);
+      assert.equal(getGold(G, A), result.stolen);
+
+      // Ladrão em cooldown; alvo protegido para outro ladrão.
+      assert.equal(robPlayer(G, A, B, T).outcome, "COOLDOWN");
+      assert.equal(robPlayer(G, "333@lid", B, T).outcome, "GRACE");
+    } finally {
+      Math.random = real;
+    }
+  });
+
+  it("falha paga multa ao alvo", () => {
+    const real = Math.random;
+    Math.random = () => 0.99;
+    try {
+      addGold(G, A, 200);
+      addGold(G, B, 200);
+      const result = robPlayer(G, A, B, T);
+      assert.equal(result.outcome, "FAIL");
+      assert.equal(getGold(G, A), 200 - ROB_FINE);
+      assert.equal(getGold(G, B), 200 + ROB_FINE);
+    } finally {
+      Math.random = real;
+    }
+  });
+
+  it("não vale roubar alvo pobre demais", () => {
+    addGold(G, A, 500);
+    addGold(G, B, 5);
+    assert.equal(robPlayer(G, A, B, T).outcome, "TOO_POOR");
+  });
+});
+
+describe("gold: ranking", () => {
+  it("ordena do mais rico ao mais pobre e ignora saldo zero", () => {
+    addGold(G, A, 300);
+    addGold(G, B, 800);
+    addGold(G, "000@lid", 0);
+
+    const ranking = getRanking(G);
+    assert.deepEqual(
+      ranking.map((entry) => entry.player),
+      [B, A],
+    );
+  });
+});

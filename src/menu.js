@@ -110,9 +110,11 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}corno 🐂
 ▢ • ${prefix}dado
 ▢ • ${prefix}dama ♟️
+▢ • ${prefix}diario 🎁
 ▢ • ${prefix}forca 🪢
 ▢ • ${prefix}fuzilar 🪖
 ▢ • ${prefix}gay 🏳️‍🌈
+▢ • ${prefix}gold 🪙
 ▢ • ${prefix}jantar
 ▢ • ${prefix}lesbica 👭
 ▢ • ${prefix}lutar
@@ -122,6 +124,10 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}petista 🚩
 ▢ • ${prefix}ppt ✊✋✌️
 ▢ • ${prefix}rankgay 🏳️‍🌈
+▢ • ${prefix}rankgold 🪙
+▢ • ${prefix}rankpesca 🎣
+▢ • ${prefix}roubar 🦹
+▢ • ${prefix}escudo 🛡️
 ▢ • ${prefix}socar
 ▢ • ${prefix}velha ❌⭕
 ▢

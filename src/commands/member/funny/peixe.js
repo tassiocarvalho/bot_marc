@@ -1,9 +1,48 @@
 import path from "node:path";
 import { PREFIX } from "../../../config.js";
+import { WarningError } from "../../../errors/index.js";
+import { addGold } from "../../../services/gold.js";
+import { addFishingCatch } from "../../../utils/database.js";
 import { FUNNY_DIR } from "../../../utils/funnyMeter.js";
 import { onlyNumbers } from "../../../utils/index.js";
+import { getSenderPlayerId } from "../../../utils/playerId.js";
 
 const GIFS_DIR = path.resolve(FUNNY_DIR, "peixe");
+
+// Limite de pescarias por pessoa, por grupo, na última hora. Evita que alguém
+// infle o rank mandando /peixe sem parar. Fica em memória (zera se o bot
+// reinicia), que é suficiente para spam.
+const PLAYS_PER_HOUR = 10;
+const WINDOW_IN_MILLISECONDS = 60 * 60 * 1000;
+const playLog = new Map();
+
+/**
+ * Deixa pescar? Guarda os horários das últimas jogadas e descarta as que já
+ * passaram de uma hora. Só registra a jogada quando ela é permitida.
+ *
+ * @param {string} key grupo + jogador
+ * @returns {{allowed: boolean, minutesLeft: number}}
+ */
+function registerPlay(key) {
+  const now = Date.now();
+  const recent = (playLog.get(key) || []).filter(
+    (time) => now - time < WINDOW_IN_MILLISECONDS,
+  );
+
+  if (recent.length >= PLAYS_PER_HOUR) {
+    const nextFreeAt = recent[0] + WINDOW_IN_MILLISECONDS;
+    const minutesLeft = Math.max(1, Math.ceil((nextFreeAt - now) / 60000));
+
+    playLog.set(key, recent);
+
+    return { allowed: false, minutesLeft };
+  }
+
+  recent.push(now);
+  playLog.set(key, recent);
+
+  return { allowed: true, minutesLeft: 0 };
+}
 
 /**
  * Tudo que pode sair do rio. `chance` é o peso do sorteio (somam 100).
@@ -15,6 +54,7 @@ const CATCHES = [
     chance: 28,
     gif: "lixo.mp4",
     title: "🗑️ *LIXO* 🗑️",
+    gold: [1, 3],
     items: [
       { name: "uma bota velha", kg: [0.8, 2] },
       { name: "um pneu de bicicleta", kg: [1, 3] },
@@ -33,6 +73,7 @@ const CATCHES = [
     chance: 27,
     gif: "comum.mp4",
     title: "🐟 *COMUM* 🐟",
+    gold: [3, 8],
     items: [
       { name: "um lambari", kg: [0.05, 0.3] },
       { name: "uma tilápia", kg: [0.5, 2] },
@@ -50,6 +91,7 @@ const CATCHES = [
     chance: 17,
     gif: "raro.mp4",
     title: "🐠 *RARO* 🐠",
+    gold: [10, 25],
     items: [
       { name: "um tucunaré", kg: [3, 9] },
       { name: "um dourado", kg: [5, 20] },
@@ -66,6 +108,7 @@ const CATCHES = [
     chance: 10,
     gif: "tapa.mp4",
     title: "👋 *FRACASSO* 👋",
+    gold: [0, 0],
     phrases: [
       "O peixe pulou da água e te deu um *TAPA NA CARA* 🐟👋 Saiu humilhado e sem janta.",
       "Você puxou a linha e o peixe te deu uma *PEIXADA* na fuça 🐟💥 Respeita o rio.",
@@ -75,6 +118,7 @@ const CATCHES = [
     chance: 7,
     gif: "caiu.mp4",
     title: "💦 *FRACASSO* 💦",
+    gold: [0, 0],
     phrases: [
       "A vara puxou *VOCÊ* pra dentro do rio 💦 Agora é o peixe que tá pescando você.",
       "Escorregou e caiu na água 🌊 Os peixes tão rindo até agora.",
@@ -84,6 +128,7 @@ const CATCHES = [
     chance: 7,
     gif: "epico.mp4",
     title: "🦈 *ÉPICO* 🦈",
+    gold: [30, 60],
     items: [
       { name: "um tubarão-branco", kg: [600, 1500] },
       { name: "um tubarão-martelo", kg: [200, 450] },
@@ -98,6 +143,7 @@ const CATCHES = [
     chance: 3,
     gif: "lendario.mp4",
     title: "🐉 *LENDÁRIO* 🐉",
+    gold: [80, 150],
     items: [
       { name: "o pirarucu ancestral do Rio Amazonas", kg: [1000, 3000] },
       { name: "a baleia que engoliu o Pinóquio", kg: [5000, 9000] },
@@ -112,6 +158,7 @@ const CATCHES = [
     chance: 1,
     gif: "mitico.mp4",
     title: "✨ *MÍTICO* ✨",
+    gold: [200, 350],
     items: [
       { name: "um cardume contratado pra te encarar 👀", kg: null },
       { name: "o peixe que te deve 50 reais 💸", kg: null },
@@ -142,9 +189,11 @@ function drawCatch() {
   return CATCHES[0];
 }
 
-function formatWeight([min, max]) {
-  const kg = min + Math.random() * (max - min);
+function rollWeight([min, max]) {
+  return min + Math.random() * (max - min);
+}
 
+function formatWeight(kg) {
   if (kg < 1) {
     return `${Math.round(kg * 1000)} g`;
   }
@@ -160,24 +209,64 @@ export default {
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({ sendGifFromFile, userLid }) => {
+  handle: async ({
+    isGroup,
+    remoteJid,
+    sendGifFromFile,
+    socket,
+    userLid,
+    webMessage,
+  }) => {
+    // ID canônico (mesmo usado no pet e no gold), com queda para o userLid.
+    const player = (await getSenderPlayerId(socket, webMessage)) || userLid;
+
+    // O limite vale só em grupo (onde existe rank); no pv é livre.
+    if (isGroup) {
+      const { allowed, minutesLeft } = registerPlay(`${remoteJid}:${player}`);
+
+      if (!allowed) {
+        throw new WarningError(
+          `🎣 Calma, pescador! Você já pescou ${PLAYS_PER_HOUR} vezes nesta última hora. Descanse a vara e volte em ${minutesLeft} min.`,
+        );
+      }
+    }
+
     const result = drawCatch();
     const mention = `@${onlyNumbers(userLid)}`;
 
     let body;
+    let caught = null;
 
     if (result.items) {
       const item = pick(result.items);
-      const weight = item.kg ? formatWeight(item.kg) : "peso incalculável";
+      const kg = item.kg ? rollWeight(item.kg) : null;
+      const weight = kg !== null ? formatWeight(kg) : "peso incalculável";
 
+      caught = { kg, name: item.name };
       body = `${mention} jogou a vara e fisgou *${item.name}*!\n⚖️ ${weight}\n\n${pick(result.phrases)}`;
     } else {
+      // Fracasso (tapa/caiu): conta a tentativa, mas não fisgou nada.
+      caught = { kg: 0, name: null };
       body = `${mention} jogou a vara e...\n\n${pick(result.phrases)}`;
     }
 
+    // Gold pela raridade do que veio (só em grupo, onde há economia).
+    let goldEarned = 0;
+    if (isGroup) {
+      addFishingCatch(remoteJid, player, caught);
+
+      const [min, max] = result.gold || [0, 0];
+      if (max > 0) {
+        goldEarned = min + Math.floor(Math.random() * (max - min + 1));
+        addGold(remoteJid, player, goldEarned);
+      }
+    }
+
+    const goldLine = goldEarned > 0 ? `\n🪙 +${goldEarned} gold` : "";
+
     await sendGifFromFile(
       path.resolve(GIFS_DIR, result.gif),
-      `🎣 *PESCARIA* 🎣\n${result.title}\n\n${body}`,
+      `🎣 *PESCARIA* 🎣\n${result.title}\n\n${body}${goldLine}`,
       [userLid],
     );
   },

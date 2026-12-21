@@ -313,3 +313,15 @@ This keeps support and agent workflows selective instead of forcing every answer
 ## DOESN'T RUNS
 
 Do not run `npm test` or `npm start` in this repository.
+
+## DEPLOY
+
+Depois de commitar e dar push no `main`, rode `ssh bot '/home/ubuntu/bin/deploy-bot'` e confira nos logs que o serviço ficou `active` e subiu sem erro. O script faz `git pull --ff-only`, roda `npm install` se o `package.json` mudou, reinicia o `bot_marc.service` e mostra o status e os logs. Se der erro, veja mais logs com `ssh bot 'journalctl -u bot_marc.service -n 100 --no-pager'`.
+
+Regras do deploy:
+
+- a VM da AWS roda o `bot_marc` em `/home/ubuntu/bot_marc` (branch `main`, serviço systemd `bot_marc.service`), acessada pelo host SSH `bot` (`~/.ssh/config`)
+- só faça deploy depois do push no `main`
+- não altere nada na VM além de rodar o deploy e ler os logs
+- a pasta `database/` na VM tem dados do bot em produção: **nunca** sobrescreva nem dê `git checkout`/`reset` nela
+- a chave SSH (`pem/`, `*.pem`) nunca é versionada

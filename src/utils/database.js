@@ -32,6 +32,7 @@ const TIC_TAC_TOE_FILE = "tic-tac-toe-ranking";
 const RPS_FILE = "rps-ranking";
 const CHECKERS_FILE = "checkers-ranking";
 const HANGMAN_FILE = "hangman-ranking";
+const FISHING_FILE = "fishing-ranking";
 const MESSAGE_RANKING_FILE = "message-ranking";
 const DOWNLOAD_QUEUE_FILE = "download-queue";
 
@@ -670,4 +671,66 @@ export function getHangmanRanking(groupId) {
   return Object.entries(ranking[groupId] || {})
     .map(([player, stats]) => ({ player, ...stats }))
     .sort((a, b) => b.points - a.points || b.words - a.words);
+}
+
+/**
+ * Registra uma pescaria (/peixe) no ranking do grupo.
+ *
+ * - `kg`: peso do que foi pescado (número). `null` = peso incalculável
+ *   (mítico), 0 = fracasso (não fisgou nada).
+ * - `name`: o que foi fisgado, ou `null`/vazio quando foi fracasso.
+ *
+ * @param {string} groupId
+ * @param {string} player
+ * @param {{kg: number | null, name?: string | null}} param2
+ */
+export function addFishingCatch(groupId, player, { kg, name }) {
+  const ranking = readJSON(FISHING_FILE, {});
+
+  if (!ranking[groupId]) {
+    ranking[groupId] = {};
+  }
+
+  const stats = ranking[groupId][player] || {
+    totalKg: 0,
+    catches: 0,
+    attempts: 0,
+    best: null,
+  };
+
+  stats.attempts += 1;
+
+  if (name) {
+    stats.catches += 1;
+
+    if (typeof kg === "number" && kg > 0) {
+      stats.totalKg += kg;
+
+      if (!stats.best || kg > stats.best.kg) {
+        stats.best = { kg, name };
+      }
+    }
+  }
+
+  ranking[groupId][player] = stats;
+
+  writeJSON(FISHING_FILE, ranking, {});
+}
+
+/**
+ * Ranking de pesca do grupo, do maior peso total para o menor.
+ *
+ * @param {string} groupId
+ */
+export function getFishingRanking(groupId) {
+  const ranking = readJSON(FISHING_FILE, {});
+
+  return Object.entries(ranking[groupId] || {})
+    .map(([player, stats]) => ({ player, ...stats }))
+    .sort(
+      (a, b) =>
+        b.totalKg - a.totalKg ||
+        b.catches - a.catches ||
+        a.attempts - b.attempts,
+    );
 }

@@ -1,0 +1,338 @@
+/**
+ * Economia de GOLD do grupo. 🪙
+ *
+ * Tudo por grupo e por jogador, salvo em database/gold.json. As fontes de
+ * ganho (primeira mensagem do dia, presente diário, pesca, pet) e os gastos
+ * (escudo, roubo) passam todos por aqui, com limites para não dar pra burlar.
+ *
+ * @author bot_marc
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+let goldFile = path.resolve(__dirname, "..", "..", "database", "gold.json");
+
+/** Troca o arquivo de dados (usado nos testes). */
+export function setGoldFile(filePath) {
+  goldFile = filePath;
+}
+
+const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+
+// ───────────────────────── AJUSTES DA ECONOMIA ─────────────────────────
+// Primeira mensagem do dia (automático, silencioso): base + bônus de sequência.
+export const DAILY_BASE = 10;
+export const DAILY_STREAK_STEP = 2;
+export const DAILY_STREAK_CAP = 20; // no máximo +40 de bônus
+
+// Presente diário (/diario): caixa surpresa, uma vez por dia.
+export const GIFT_MIN = 20;
+export const GIFT_MAX = 120;
+export const GIFT_JACKPOT_CHANCE = 0.05;
+export const GIFT_JACKPOT_MULT = 3;
+
+// Escudo (/escudo): fica imune a roubo por um tempo.
+export const SHIELD_COST = 200;
+export const SHIELD_HOURS = 12;
+export const SHIELD_MAX_HOURS = 24; // teto ao renovar
+
+// Roubo (/roubar).
+export const ROB_COOLDOWN = 2 * HOUR; // quanto o ladrão espera entre roubos
+export const ROB_SUCCESS_CHANCE = 0.6;
+export const ROB_MIN_PERCENT = 0.1;
+export const ROB_MAX_PERCENT = 0.25;
+export const ROB_CAP = 300; // teto do que dá pra levar de uma vez
+export const ROB_MIN_TARGET = 30; // só vale roubar quem tem pelo menos isso
+export const ROB_FINE = 40; // multa paga ao alvo quando o roubo falha
+export const ROB_GRACE = 30 * MINUTE; // alvo recém-roubado fica um tempo protegido
+
+// ─────────────────────────── PERSISTÊNCIA ──────────────────────────────
+function readAll() {
+  try {
+    return JSON.parse(fs.readFileSync(goldFile, "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function writeAll(data) {
+  fs.mkdirSync(path.dirname(goldFile), { recursive: true });
+  fs.writeFileSync(goldFile, JSON.stringify(data, null, 2), "utf8");
+}
+
+function freshAccount() {
+  return {
+    gold: 0,
+    dailyMsg: { last: null, streak: 0 },
+    dailyGift: { last: null },
+    shieldUntil: 0,
+    lastRobAt: 0,
+    safeUntil: 0,
+  };
+}
+
+function getAccountFrom(group, player) {
+  if (!group[player]) {
+    group[player] = freshAccount();
+  }
+
+  return group[player];
+}
+
+const dayKey = (now) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(
+    new Date(now),
+  );
+
+// ─────────────────────────── LEITURA ───────────────────────────────────
+/** Saldo atual (só leitura). */
+export function getGold(groupId, player) {
+  const all = readAll();
+
+  return all[groupId]?.[player]?.gold || 0;
+}
+
+/** Conta completa, para mostrar saldo/escudo. */
+export function getAccount(groupId, player, now = Date.now()) {
+  const all = readAll();
+  const account = all[groupId]?.[player] || freshAccount();
+
+  return {
+    gold: account.gold || 0,
+    streak: account.dailyMsg?.streak || 0,
+    shielded: (account.shieldUntil || 0) > now,
+    shieldUntil: account.shieldUntil || 0,
+  };
+}
+
+export function hasShield(groupId, player, now = Date.now()) {
+  return getAccount(groupId, player, now).shielded;
+}
+
+/** Ranking do grupo, do mais rico para o mais pobre (só quem tem > 0). */
+export function getRanking(groupId) {
+  const all = readAll();
+  const group = all[groupId] || {};
+
+  return Object.entries(group)
+    .map(([player, account]) => ({
+      player,
+      gold: account.gold || 0,
+      shielded: (account.shieldUntil || 0) > Date.now(),
+    }))
+    .filter((entry) => entry.gold > 0)
+    .sort((a, b) => b.gold - a.gold);
+}
+
+// ─────────────────────────── GANHOS ────────────────────────────────────
+/**
+ * Soma gold a alguém (fontes internas: pesca, pet). Nunca deixa negativo.
+ *
+ * @returns {number} o saldo depois de somar
+ */
+export function addGold(groupId, player, amount) {
+  const rounded = Math.round(amount);
+
+  if (!groupId || !player || !Number.isFinite(rounded) || rounded === 0) {
+    return getGold(groupId, player);
+  }
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+
+  account.gold = Math.max(0, (account.gold || 0) + rounded);
+
+  writeAll(all);
+  return account.gold;
+}
+
+/**
+ * Bônus da primeira mensagem do dia (automático). Uma vez por dia, com
+ * sequência. Devolve null se já ganhou hoje (nada é gravado então).
+ *
+ * @returns {{earned: number, streak: number, total: number} | null}
+ */
+export function claimMessageDaily(groupId, player, now = Date.now()) {
+  if (!groupId || !player) return null;
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+  const today = dayKey(now);
+
+  if (account.dailyMsg.last === today) {
+    return null;
+  }
+
+  const yesterday = dayKey(now - 24 * HOUR);
+  account.dailyMsg.streak =
+    account.dailyMsg.last === yesterday ? account.dailyMsg.streak + 1 : 1;
+  account.dailyMsg.last = today;
+
+  const bonus = Math.min(account.dailyMsg.streak - 1, DAILY_STREAK_CAP);
+  const earned = DAILY_BASE + bonus * DAILY_STREAK_STEP;
+  account.gold = Math.max(0, (account.gold || 0) + earned);
+
+  writeAll(all);
+  return { earned, streak: account.dailyMsg.streak, total: account.gold };
+}
+
+/**
+ * Presente diário (/diario): caixa surpresa, uma vez por dia.
+ *
+ * @returns {{earned: number, jackpot: boolean, total: number} | {error: "ALREADY"}}
+ */
+export function claimDailyGift(groupId, player, now = Date.now()) {
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+  const today = dayKey(now);
+
+  if (account.dailyGift.last === today) {
+    return { error: "ALREADY" };
+  }
+
+  account.dailyGift.last = today;
+
+  let earned = GIFT_MIN + Math.floor(Math.random() * (GIFT_MAX - GIFT_MIN + 1));
+  const jackpot = Math.random() < GIFT_JACKPOT_CHANCE;
+
+  if (jackpot) {
+    earned *= GIFT_JACKPOT_MULT;
+  }
+
+  account.gold = Math.max(0, (account.gold || 0) + earned);
+
+  writeAll(all);
+  return { earned, jackpot, total: account.gold };
+}
+
+// ─────────────────────────── GASTOS ────────────────────────────────────
+/**
+ * Compra/renova o escudo. Enquanto ativo, ninguém te rouba.
+ *
+ * @returns {{cost, until, hours, total} | {error: "NO_GOLD", need, have} | {error: "MAXED", until}}
+ */
+export function buyShield(groupId, player, now = Date.now()) {
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+
+  const current = account.shieldUntil || 0;
+  const maxUntil = now + SHIELD_MAX_HOURS * HOUR;
+
+  // Já tem escudo cheio? Não deixa torrar gold à toa.
+  if (current >= maxUntil) {
+    writeAll(all);
+    return { error: "MAXED", until: current };
+  }
+
+  if ((account.gold || 0) < SHIELD_COST) {
+    return { error: "NO_GOLD", need: SHIELD_COST, have: account.gold || 0 };
+  }
+
+  account.gold -= SHIELD_COST;
+  const base = Math.max(current, now);
+  account.shieldUntil = Math.min(base + SHIELD_HOURS * HOUR, maxUntil);
+
+  writeAll(all);
+  return {
+    cost: SHIELD_COST,
+    until: account.shieldUntil,
+    hours: SHIELD_HOURS,
+    total: account.gold,
+  };
+}
+
+/**
+ * Tenta roubar o alvo. Vários resultados, todos com limites anti-abuso.
+ *
+ * @returns {object} { outcome: "SUCCESS"|"FAIL"|"SHIELDED"|"GRACE"|"COOLDOWN"|"TOO_POOR"|"SELF", ... }
+ */
+export function robPlayer(groupId, robber, target, now = Date.now()) {
+  if (!robber || !target || robber === target) {
+    return { outcome: "SELF" };
+  }
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const robberAcc = getAccountFrom(all[groupId], robber);
+  const targetAcc = getAccountFrom(all[groupId], target);
+
+  // Checagens que NÃO consomem o cooldown (o ladrão nem chegou a agir).
+  const wait = ROB_COOLDOWN - (now - (robberAcc.lastRobAt || 0));
+  if (wait > 0) {
+    writeAll(all);
+    return { outcome: "COOLDOWN", waitMs: wait };
+  }
+
+  if ((targetAcc.shieldUntil || 0) > now) {
+    writeAll(all);
+    return { outcome: "SHIELDED" };
+  }
+
+  if ((targetAcc.safeUntil || 0) > now) {
+    writeAll(all);
+    return { outcome: "GRACE", waitMs: targetAcc.safeUntil - now };
+  }
+
+  if ((targetAcc.gold || 0) < ROB_MIN_TARGET) {
+    writeAll(all);
+    return { outcome: "TOO_POOR", min: ROB_MIN_TARGET };
+  }
+
+  // A partir daqui é uma tentativa de verdade: consome o cooldown.
+  robberAcc.lastRobAt = now;
+  const success = Math.random() < ROB_SUCCESS_CHANCE;
+
+  if (success) {
+    const percent =
+      ROB_MIN_PERCENT + Math.random() * (ROB_MAX_PERCENT - ROB_MIN_PERCENT);
+    const stolen = Math.min(
+      ROB_CAP,
+      Math.max(1, Math.floor((targetAcc.gold || 0) * percent)),
+    );
+
+    targetAcc.gold = Math.max(0, (targetAcc.gold || 0) - stolen);
+    robberAcc.gold = Math.max(0, (robberAcc.gold || 0) + stolen);
+    targetAcc.safeUntil = now + ROB_GRACE;
+
+    writeAll(all);
+    return {
+      outcome: "SUCCESS",
+      stolen,
+      robberTotal: robberAcc.gold,
+      targetTotal: targetAcc.gold,
+    };
+  }
+
+  // Falhou: paga multa ao alvo (no máximo o que o ladrão tem).
+  const fine = Math.min(ROB_FINE, robberAcc.gold || 0);
+  robberAcc.gold = Math.max(0, (robberAcc.gold || 0) - fine);
+  targetAcc.gold = Math.max(0, (targetAcc.gold || 0) + fine);
+
+  writeAll(all);
+  return {
+    outcome: "FAIL",
+    fine,
+    robberTotal: robberAcc.gold,
+    targetTotal: targetAcc.gold,
+  };
+}
+
+export const formatDuration = (ms) => {
+  const minutes = Math.max(1, Math.ceil(ms / MINUTE));
+
+  if (minutes < 60) return `${minutes} min`;
+
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+
+  return rest ? `${hours}h${String(rest).padStart(2, "0")}` : `${hours}h`;
+};

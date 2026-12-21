@@ -23,6 +23,7 @@ import {
   guessLetter,
   withPrefix as withHangmanPrefix,
 } from "../services/hangman.js";
+import { claimMessageDaily } from "../services/gold.js";
 import { trackMessage } from "../services/message-ranking.js";
 import {
   getGame as getRpsGame,
@@ -75,6 +76,18 @@ function countMessageForRank({
   trackMessage({ socket, webMessage, getPlayer }).catch((error) =>
     errorLog(`Erro ao contar mensagem para o /rank: ${error.message}`),
   );
+
+  // Gold da primeira mensagem do dia (silencioso): uma vez por dia, com
+  // sequência. Mensagem do próprio bot não conta.
+  if (!webMessage.key?.fromMe) {
+    getPlayer()
+      .then((player) => {
+        if (player) claimMessageDaily(remoteJid, player);
+      })
+      .catch((error) =>
+        errorLog(`Erro ao dar gold diário: ${error.message}`),
+      );
+  }
 }
 
 /**
