@@ -50,7 +50,7 @@ function helpText(prefix) {
 🎯 *${prefix}forca chute PALAVRA* — arrisca a palavra
 💡 *${prefix}forca dica* — revela uma letra (custa 1 vida)
 👀 *${prefix}forca status* · 🛑 *${prefix}forca parar*
-🏆 *${prefix}forca rank*
+🏆 *${prefix}rankforca*
 
 ❤️ São 6 vidas: letra errada tira 1, chute errado tira 2.
 

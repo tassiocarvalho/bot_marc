@@ -119,6 +119,7 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}matar
 ▢ • ${prefix}petista 🚩
 ▢ • ${prefix}ppt ✊✋✌️
+▢ • ${prefix}rankforca 🪢
 ▢ • ${prefix}rankgay 🏳️‍🌈
 ▢ • ${prefix}socar
 ▢ • ${prefix}velha ❌⭕
