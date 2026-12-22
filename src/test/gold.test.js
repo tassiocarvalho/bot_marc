@@ -110,7 +110,7 @@ describe("gold: roubo", () => {
     assert.equal(robPlayer(G, B, A, T).outcome, "SHIELDED");
   });
 
-  it("sucesso transfere gold (até o teto), aplica cooldown e graça", () => {
+  it("sucesso transfere gold (até o teto) e protege o alvo", () => {
     const real = Math.random;
     Math.random = () => 0;
     try {
@@ -121,9 +121,44 @@ describe("gold: roubo", () => {
       assert.ok(result.stolen >= 1 && result.stolen <= ROB_CAP);
       assert.equal(getGold(G, B), before - result.stolen);
       assert.equal(getGold(G, A), result.stolen);
+      assert.equal(result.robsLeft, 2, "gastou 1 dos 3 roubos");
 
-      // Ladrão em cooldown; alvo protegido para outro ladrão.
-      assert.equal(robPlayer(G, A, B, T).outcome, "COOLDOWN");
+      // Mesmo alvo fica protegido (pra qualquer ladrão, deu certo ou não).
+      assert.equal(robPlayer(G, A, B, T).outcome, "GRACE");
+      assert.equal(robPlayer(G, "333@lid", B, T).outcome, "GRACE");
+    } finally {
+      Math.random = real;
+    }
+  });
+
+  it("ladrão pode roubar 3x na janela; o 4º entra em cooldown", () => {
+    const real = Math.random;
+    Math.random = () => 0;
+    try {
+      for (const t of ["t1@lid", "t2@lid", "t3@lid", "t4@lid"]) {
+        addGold(G, t, 1000);
+      }
+      assert.equal(robPlayer(G, A, "t1@lid", T).outcome, "SUCCESS");
+      assert.equal(robPlayer(G, A, "t2@lid", T).outcome, "SUCCESS");
+      const third = robPlayer(G, A, "t3@lid", T);
+      assert.equal(third.outcome, "SUCCESS");
+      assert.equal(third.robsLeft, 0);
+      // 4º roubo dentro da janela: barrado.
+      assert.equal(robPlayer(G, A, "t4@lid", T).outcome, "COOLDOWN");
+    } finally {
+      Math.random = real;
+    }
+  });
+
+  it("a falha também gasta um roubo e protege o alvo", () => {
+    const real = Math.random;
+    Math.random = () => 0.99; // falha
+    try {
+      addGold(G, A, 200);
+      addGold(G, B, 200);
+      const result = robPlayer(G, A, B, T);
+      assert.equal(result.outcome, "FAIL");
+      assert.equal(result.robsLeft, 2, "falha gasta 1 dos 3");
       assert.equal(robPlayer(G, "333@lid", B, T).outcome, "GRACE");
     } finally {
       Math.random = real;

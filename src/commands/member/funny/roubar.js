@@ -60,7 +60,7 @@ export default {
 
       case "COOLDOWN":
         throw new WarningError(
-          `😮‍💨 Calma, ladrão! Você precisa esperar ${formatDuration(result.waitMs)} pro próximo roubo.`,
+          `😮‍💨 Calma, ladrão! Você já deu seus 3 roubos nesta janela. Volte em ${formatDuration(result.waitMs)}.`,
         );
 
       case "SHIELDED":
@@ -71,7 +71,7 @@ export default {
 
       case "GRACE":
         throw new WarningError(
-          `🕊️ @${onlyNumbers(target)} acabou de ser roubado e ainda está se recuperando. Tente de novo em ${formatDuration(result.waitMs)}.`,
+          `🕊️ @${onlyNumbers(target)} acabou de sofrer um assalto e está protegido. Roube outra pessoa ou tente de novo em ${formatDuration(result.waitMs)}.`,
         );
 
       case "TOO_POOR":
@@ -85,7 +85,8 @@ export default {
 @${onlyNumbers(robber)} roubou *${fmt(result.stolen)} gold* de @${onlyNumbers(target)}!
 ${pick(SUCCESS_PHRASES)}
 
-💰 @${onlyNumbers(robber)}: *${fmt(result.robberTotal)}* · @${onlyNumbers(target)}: *${fmt(result.targetTotal)}*`,
+💰 @${onlyNumbers(robber)}: *${fmt(result.robberTotal)}* · @${onlyNumbers(target)}: *${fmt(result.targetTotal)}*
+🦹 Roubos restantes nesta janela: *${result.robsLeft}*`,
           [robber, target],
         );
 
@@ -96,7 +97,8 @@ ${pick(SUCCESS_PHRASES)}
 ${pick(FAIL_PHRASES)}
 Pagou *${fmt(result.fine)} gold* de multa pro alvo. 😂
 
-💰 @${onlyNumbers(robber)}: *${fmt(result.robberTotal)}* · @${onlyNumbers(target)}: *${fmt(result.targetTotal)}*`,
+💰 @${onlyNumbers(robber)}: *${fmt(result.robberTotal)}* · @${onlyNumbers(target)}: *${fmt(result.targetTotal)}*
+🦹 Roubos restantes nesta janela: *${result.robsLeft}*`,
           [robber, target],
         );
 

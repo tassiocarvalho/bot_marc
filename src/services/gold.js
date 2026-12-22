@@ -45,7 +45,8 @@ export const SHIELD_MAX_HOURS = 24; // teto ao renovar
 export const DONATE_MIN_BALANCE = 100;
 
 // Roubo (/roubar).
-export const ROB_COOLDOWN = 2 * HOUR; // quanto o ladrão espera entre roubos
+export const ROB_COOLDOWN = 2 * HOUR; // janela do ladrão (vale ROB_MAX_PER_WINDOW roubos)
+export const ROB_MAX_PER_WINDOW = 3; // quantos roubos o ladrão pode dar na janela
 export const ROB_SUCCESS_CHANCE = 0.6;
 export const ROB_MIN_PERCENT = 0.1;
 export const ROB_MAX_PERCENT = 0.25;
@@ -74,7 +75,7 @@ function freshAccount() {
     dailyMsg: { last: null, streak: 0 },
     dailyGift: { last: null },
     shieldUntil: 0,
-    lastRobAt: 0,
+    robLog: [],
     safeUntil: 0,
   };
 }
@@ -294,11 +295,17 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
   const robberAcc = getAccountFrom(all[groupId], robber);
   const targetAcc = getAccountFrom(all[groupId], target);
 
-  // Checagens que NÃO consomem o cooldown (o ladrão nem chegou a agir).
-  const wait = ROB_COOLDOWN - (now - (robberAcc.lastRobAt || 0));
-  if (wait > 0) {
+  // Checagens que NÃO consomem um roubo (o ladrão nem chegou a agir).
+  // O ladrão pode roubar até ROB_MAX_PER_WINDOW vezes na janela.
+  const recentRobs = (robberAcc.robLog || []).filter(
+    (time) => now - time < ROB_COOLDOWN,
+  );
+
+  if (recentRobs.length >= ROB_MAX_PER_WINDOW) {
+    const nextFreeAt = recentRobs[0] + ROB_COOLDOWN;
+    robberAcc.robLog = recentRobs;
     writeAll(all);
-    return { outcome: "COOLDOWN", waitMs: wait };
+    return { outcome: "COOLDOWN", waitMs: Math.max(MINUTE, nextFreeAt - now) };
   }
 
   if ((targetAcc.shieldUntil || 0) > now) {
@@ -306,6 +313,9 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     return { outcome: "SHIELDED" };
   }
 
+  // Um mesmo alvo não pode ser roubado de novo enquanto estiver protegido
+  // (a proteção vale após QUALQUER tentativa, então os 3 roubos têm que ser
+  // em pessoas diferentes — ou esperar a proteção do alvo acabar).
   if ((targetAcc.safeUntil || 0) > now) {
     writeAll(all);
     return { outcome: "GRACE", waitMs: targetAcc.safeUntil - now };
@@ -316,8 +326,12 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     return { outcome: "TOO_POOR", min: ROB_MIN_TARGET };
   }
 
-  // A partir daqui é uma tentativa de verdade: consome o cooldown.
-  robberAcc.lastRobAt = now;
+  // A partir daqui é uma tentativa de verdade: gasta um roubo da janela e
+  // protege o alvo (deu certo ou não).
+  recentRobs.push(now);
+  robberAcc.robLog = recentRobs;
+  targetAcc.safeUntil = now + ROB_GRACE;
+  const robsLeft = ROB_MAX_PER_WINDOW - recentRobs.length;
   const success = Math.random() < ROB_SUCCESS_CHANCE;
 
   if (success) {
@@ -330,12 +344,12 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
 
     targetAcc.gold = Math.max(0, (targetAcc.gold || 0) - stolen);
     robberAcc.gold = Math.max(0, (robberAcc.gold || 0) + stolen);
-    targetAcc.safeUntil = now + ROB_GRACE;
 
     writeAll(all);
     return {
       outcome: "SUCCESS",
       stolen,
+      robsLeft,
       robberTotal: robberAcc.gold,
       targetTotal: targetAcc.gold,
     };
@@ -350,6 +364,7 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
   return {
     outcome: "FAIL",
     fine,
+    robsLeft,
     robberTotal: robberAcc.gold,
     targetTotal: targetAcc.gold,
   };
