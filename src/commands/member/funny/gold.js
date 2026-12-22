@@ -15,6 +15,7 @@ import {
   enrollPlayer,
   formatDuration,
   getAccount,
+  getInvestment,
   getRanking,
   leaveEconomy,
 } from "../../../services/gold.js";
@@ -37,6 +38,8 @@ Acumule gold e vire o mais rico do grupo!
 🎁 *${prefix}doar @fulano 50* — doa gold (precisa ter acima de 100)
 🏆 *${prefix}rankgold* — top 10 mais ricos
 
+🏦 *${prefix}investir 500* — guarda gold no banco (rende por dia, a salvo de roubo)
+💸 *${prefix}sacar tudo* — resgata o que está no banco (1 dia após mexer)
 🏹 *${prefix}lanca* — compra/usa lança pra estourar escudo alheio
 🦹 *${prefix}maisroubo* — compra +1 roubo
 🚪 *${prefix}gold entrar* / *${prefix}gold sair* — entra ou sai da economia
@@ -113,7 +116,7 @@ Veja tudo em *${prefix}gold ajuda*`,
       const player = await getSenderPlayerId(socket, webMessage);
       if (!player) return;
 
-      const { wasIn, had } = leaveEconomy(remoteJid, player);
+      const { wasIn, had, invested } = leaveEconomy(remoteJid, player);
 
       if (!wasIn) {
         throw new WarningError(
@@ -121,9 +124,13 @@ Veja tudo em *${prefix}gold ajuda*`,
         );
       }
 
+      const bankNote = invested
+        ? ` (incluindo *${fmt(invested)} gold* que estavam no banco!)`
+        : "";
+
       return sendReply(
         `👋 *VOCÊ SAIU DO MUNDO DO GOLD* 🪙
-@${onlyNumbers(player)}, seus *${fmt(had)} gold* foram zerados e seus itens (escudo, lanças, roubos extras) sumiram.
+@${onlyNumbers(player)}, seus *${fmt(had + invested)} gold* foram zerados${bankNote} e seus itens (escudo, lanças, roubos extras) sumiram.
 Você para de ganhar gold automático por mensagem. Pra voltar: *${prefix}peixe*, *${prefix}pet* ou *${prefix}gold entrar*.`,
         [player],
       );
@@ -180,13 +187,18 @@ Pra entrar: jogue *${prefix}peixe*, cuide do *${prefix}pet* ou use *${prefix}gol
     if (account.extraRobs) arsenalParts.push(`🦹 ${account.extraRobs} roubo(s) extra`);
     const arsenalLine = arsenalParts.length ? `\n${arsenalParts.join(" · ")}` : "";
 
+    const bank = getInvestment(remoteJid, player);
+    const bankLine = bank.principal
+      ? `\n🏦 No banco: *${fmt(bank.principal)} gold* ${bank.locked ? `🔒 (saca em ${formatDuration(bank.unlockAt - Date.now())})` : "🔓 (saque liberado)"}`
+      : "";
+
     return sendReply(
       `🪙 *SEU GOLD* 🪙
 @${onlyNumbers(player)}
 
 💰 Saldo: *${fmt(account.gold)} gold*
 ${shieldLine}
-${streakLine}${arsenalLine}
+${streakLine}${arsenalLine}${bankLine}
 
 Veja tudo em *${prefix}gold ajuda*`,
       [player],

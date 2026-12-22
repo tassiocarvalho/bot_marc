@@ -9,6 +9,9 @@ import {
   DIVINE_SHIELD_COST,
   DONATE_MIN_BALANCE,
   EXTRA_ROB_COST,
+  INVEST_DAILY_RATE,
+  INVEST_MIN,
+  INVEST_YIELD_CAP,
   GIFT_JACKPOT_MULT,
   GIFT_MIN,
   LANCA_COST,
@@ -27,13 +30,16 @@ import {
   donateGold,
   enrollPlayer,
   getGold,
+  getInvestment,
   getRanking,
   hasShield,
+  investGold,
   isInEconomy,
   leaveEconomy,
   robPlayer,
   setGoldFile,
   useLanca,
+  withdrawInvestment,
 } from "../services/gold.js";
 
 const G = "120363000000000000@g.us";
@@ -483,5 +489,104 @@ describe("gold: escudo divino", () => {
     const result = useLanca(G, B, A, T);
     assert.equal(result.outcome, "DIVINE");
     assert.equal(getAccount(G, B, T).lancas, 1); // guardou a lança
+  });
+});
+
+describe("gold: investimento", () => {
+  it("investir tira do saldo líquido e some do ranking", () => {
+    addGold(G, A, 1000);
+    addGold(G, B, 300);
+    const result = investGold(G, A, 800, T);
+    assert.equal(result.outcome, "OK");
+    assert.equal(result.invested, 800);
+    assert.equal(getGold(G, A), 200); // só o líquido fica
+    assert.equal(result.principal, 800);
+
+    // o ranking só conta o líquido: A (200) fica atrás de B (300)
+    const ranking = getRanking(G);
+    assert.deepEqual(ranking.map((e) => e.player), [B, A]);
+  });
+
+  it("gold investido não pode ser roubado (só o líquido)", () => {
+    addGold(G, A, 1000);
+    addGold(G, B, 500);
+    investGold(G, A, 950, T); // A fica com 50 líquido, 950 no banco
+    const orig = Math.random;
+    Math.random = () => 0; // sucesso garantido e % mínimo
+    try {
+      const result = robPlayer(G, B, A, T);
+      // só dá pra levar uma fração dos 50 líquidos, nunca os 950 do banco
+      assert.equal(result.outcome, "SUCCESS");
+      assert.ok(result.stolen <= 50, `roubou ${result.stolen}, devia ser <= 50`);
+    } finally {
+      Math.random = orig;
+    }
+    assert.equal(getInvestment(G, A, T).principal, 950); // banco intacto
+  });
+
+  it("depósito mínimo e saldo insuficiente", () => {
+    addGold(G, A, 1000);
+    assert.equal(investGold(G, A, INVEST_MIN - 1, T).outcome, "TOO_LOW");
+    assert.equal(investGold(G, A, 5000, T).outcome, "NO_GOLD");
+  });
+
+  it("não saca antes de 1 dia, saca depois e re-tranca", () => {
+    addGold(G, A, 1000);
+    investGold(G, A, 500, T);
+
+    assert.equal(withdrawInvestment(G, A, 100, T + 1000).outcome, "LOCKED");
+
+    const ok = withdrawInvestment(G, A, 100, T + DAY + 1000);
+    assert.equal(ok.outcome, "OK");
+    assert.equal(ok.withdrawn, 100);
+    assert.equal(getGold(G, A), 600); // 500 líquido + 100 sacado
+
+    // sacar re-tranca: outro saque logo em seguida está trancado
+    assert.equal(withdrawInvestment(G, A, 50, T + DAY + 2000).outcome, "LOCKED");
+  });
+
+  it("rende juros compostos por dia (com teto de rendimento)", () => {
+    addGold(G, A, 1000);
+    investGold(G, A, 1000, T);
+
+    // depois de 1 dia: +2% de 1000 = 1020
+    let info = getInvestment(G, A, T + DAY);
+    assert.equal(info.principal, 1000 + Math.floor(1000 * INVEST_DAILY_RATE));
+
+    // depois de +1 dia: compõe sobre 1020
+    const afterOne = info.principal;
+    info = getInvestment(G, A, T + 2 * DAY);
+    assert.equal(info.principal, afterOne + Math.floor(afterOne * INVEST_DAILY_RATE));
+  });
+
+  it("o teto limita o rendimento dos muito ricos", () => {
+    addGold(G, A, INVEST_YIELD_CAP * 2);
+    investGold(G, A, INVEST_YIELD_CAP * 2, T);
+    const info = getInvestment(G, A, T + DAY);
+    // rende só sobre o teto, não sobre o total
+    assert.equal(info.dailyYield, Math.floor(INVEST_YIELD_CAP * INVEST_DAILY_RATE));
+    assert.equal(
+      info.principal,
+      INVEST_YIELD_CAP * 2 + Math.floor(INVEST_YIELD_CAP * INVEST_DAILY_RATE),
+    );
+  });
+
+  it("sacar tudo esvazia o banco", () => {
+    addGold(G, A, 1000);
+    investGold(G, A, 700, T);
+    const ok = withdrawInvestment(G, A, "tudo", T + DAY + 1);
+    assert.equal(ok.outcome, "OK");
+    assert.equal(ok.principal, 0);
+    assert.equal(getInvestment(G, A, T + DAY + 1).principal, 0);
+  });
+
+  it("sair da economia zera o banco também", () => {
+    addGold(G, A, 1000);
+    investGold(G, A, 600, T);
+    const { had, invested } = leaveEconomy(G, A);
+    assert.equal(had, 400); // líquido
+    assert.equal(invested, 600); // banco
+    assert.equal(getGold(G, A), 0);
+    assert.equal(getInvestment(G, A).principal, 0);
   });
 });

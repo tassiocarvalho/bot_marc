@@ -23,6 +23,7 @@ export function setGoldFile(filePath) {
 
 const HOUR = 60 * 60 * 1000;
 const MINUTE = 60 * 1000;
+const DAY = 24 * HOUR;
 
 // ───────────────────────── AJUSTES DA ECONOMIA ─────────────────────────
 // Primeira mensagem do dia (automático, silencioso): base + bônus de sequência.
@@ -48,6 +49,17 @@ export const SHIELD_FRAGILE_MS = 30 * MINUTE; // quanto dura a fragilidade da la
 // roubo e nenhuma lança atravessa enquanto estiver ativo. Dura pouco de propósito.
 export const DIVINE_SHIELD_COST = 400;
 export const DIVINE_SHIELD_HOURS = 6;
+
+// Investimento (/investir, /sacar): gold trancado no "banco". Sai do saldo
+// líquido, então some do ranking e ninguém consegue roubar. Rende juros
+// compostos por dia (só sobre os primeiros INVEST_YIELD_CAP, pra não virar bola
+// de neve dos ricos). Qualquer transação (depósito OU saque) tranca o saque por
+// INVEST_LOCK — não dá pra enfiar gold no banco só pra fugir de um roubo e sacar
+// logo depois.
+export const INVEST_DAILY_RATE = 0.02; // 2% ao dia, compondo
+export const INVEST_MIN = 50; // depósito mínimo (abaixo disso o juro arredonda pra 0)
+export const INVEST_YIELD_CAP = 10000; // rende só sobre os primeiros 10k investidos
+export const INVEST_LOCK = 24 * HOUR; // trava de saque após qualquer transação
 
 // Lança (/lanca): consumível ofensivo. Só serve contra quem tem escudo. Tem
 // alta chance de QUEBRAR o escudo, mas não garante o roubo. Quando não quebra,
@@ -98,6 +110,7 @@ function freshAccount() {
     robLog: [],
     extraRobs: 0,
     lancas: 0,
+    invest: { principal: 0, lastAccrual: 0, lockedUntil: 0 },
   };
 }
 
@@ -147,6 +160,7 @@ export function getAccount(groupId, player, now = Date.now()) {
     divineShieldUntil: account.divineShieldUntil || 0,
     lancas: account.lancas || 0,
     extraRobs: account.extraRobs || 0,
+    invested: account.invest?.principal || 0,
   };
 }
 
@@ -418,6 +432,169 @@ export function buyExtraRob(groupId, player, now = Date.now()) {
   return { cost: EXTRA_ROB_COST, extraRobs: account.extraRobs, total: account.gold };
 }
 
+// ─────────────────────────── INVESTIMENTO ──────────────────────────────
+/** Garante o objeto invest na conta. */
+function investOf(account) {
+  account.invest ??= { principal: 0, lastAccrual: 0, lockedUntil: 0 };
+  return account.invest;
+}
+
+/**
+ * Credita os juros dos dias cheios passados desde o último rendimento. Compõe
+ * dia a dia, mas só sobre os primeiros INVEST_YIELD_CAP gold. Muta a conta e
+ * devolve quanto rendeu no total.
+ */
+function settleInvestment(account, now) {
+  const inv = investOf(account);
+
+  if (!(inv.principal > 0) || !inv.lastAccrual) return 0;
+
+  const days = Math.min(Math.floor((now - inv.lastAccrual) / DAY), 3650);
+  if (days <= 0) return 0;
+
+  let earned = 0;
+  for (let i = 0; i < days; i++) {
+    const base = Math.min(inv.principal, INVEST_YIELD_CAP);
+    const gain = Math.floor(base * INVEST_DAILY_RATE);
+    if (gain <= 0) break;
+    inv.principal += gain;
+    earned += gain;
+  }
+
+  inv.lastAccrual += days * DAY; // consome os dias cheios; guarda o resto
+  return earned;
+}
+
+/**
+ * Situação do investimento (credita juros atrasados e grava se rendeu algo).
+ *
+ * @returns {{principal, locked, unlockAt, nextInterestAt, dailyYield, justEarned}}
+ */
+export function getInvestment(groupId, player, now = Date.now()) {
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+  const inv = investOf(account);
+
+  const justEarned = settleInvestment(account, now);
+  if (justEarned > 0) writeAll(all);
+
+  return {
+    principal: inv.principal || 0,
+    locked: (inv.lockedUntil || 0) > now,
+    unlockAt: inv.lockedUntil || 0,
+    nextInterestAt: inv.principal > 0 ? inv.lastAccrual + DAY : 0,
+    dailyYield: Math.floor(
+      Math.min(inv.principal || 0, INVEST_YIELD_CAP) * INVEST_DAILY_RATE,
+    ),
+    justEarned,
+  };
+}
+
+/**
+ * Investe (deposita) gold no banco. Sai do saldo líquido (some do ranking e do
+ * alcance dos ladrões) e passa a render. Tranca o saque por INVEST_LOCK.
+ *
+ * @returns {object} { outcome: "OK"|"BAD_AMOUNT"|"TOO_LOW"|"NO_GOLD", ... }
+ */
+export function investGold(groupId, player, amount, now = Date.now()) {
+  const value = Math.floor(Number(amount));
+
+  if (!Number.isFinite(value) || value <= 0) {
+    return { outcome: "BAD_AMOUNT" };
+  }
+
+  if (value < INVEST_MIN) {
+    return { outcome: "TOO_LOW", min: INVEST_MIN };
+  }
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+  const inv = investOf(account);
+
+  if ((account.gold || 0) < value) {
+    return { outcome: "NO_GOLD", have: account.gold || 0 };
+  }
+
+  // Credita o que já rendia; se o banco estava vazio, começa o relógio agora.
+  if (inv.principal > 0) {
+    settleInvestment(account, now);
+  } else {
+    inv.lastAccrual = now;
+  }
+
+  account.gold -= value;
+  inv.principal += value;
+  inv.lockedUntil = now + INVEST_LOCK;
+  account.joined = true; // investir é ação ativa: entra na economia
+
+  writeAll(all);
+  return {
+    outcome: "OK",
+    invested: value,
+    principal: inv.principal,
+    liquid: account.gold,
+    unlockAt: inv.lockedUntil,
+  };
+}
+
+/**
+ * Saca gold do banco de volta pro saldo líquido. Só depois que a trava de
+ * INVEST_LOCK passou. Sacar também re-tranca (qualquer transação zera o relógio).
+ * amount pode ser um número ou "tudo"/"all".
+ *
+ * @returns {object} { outcome: "OK"|"EMPTY"|"LOCKED"|"BAD_AMOUNT", ... }
+ */
+export function withdrawInvestment(groupId, player, amount, now = Date.now()) {
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+  const inv = investOf(account);
+
+  settleInvestment(account, now); // juros sempre rendem, mesmo trancado
+
+  if (!(inv.principal > 0)) {
+    writeAll(all);
+    return { outcome: "EMPTY" };
+  }
+
+  if ((inv.lockedUntil || 0) > now) {
+    writeAll(all);
+    return { outcome: "LOCKED", waitMs: inv.lockedUntil - now };
+  }
+
+  let value;
+  if (amount === "tudo" || amount === "all") {
+    value = inv.principal;
+  } else {
+    value = Math.floor(Number(amount));
+    if (!Number.isFinite(value) || value <= 0) {
+      writeAll(all);
+      return { outcome: "BAD_AMOUNT" };
+    }
+  }
+
+  value = Math.min(value, inv.principal);
+  inv.principal -= value;
+  account.gold = Math.max(0, (account.gold || 0) + value);
+  inv.lockedUntil = now + INVEST_LOCK; // re-tranca
+
+  if (inv.principal <= 0) {
+    inv.principal = 0;
+    inv.lastAccrual = 0; // banco vazio: para o relógio
+  }
+
+  writeAll(all);
+  return {
+    outcome: "OK",
+    withdrawn: value,
+    principal: inv.principal,
+    liquid: account.gold,
+    unlockAt: inv.lockedUntil,
+  };
+}
+
 /**
  * Coloca a pessoa na economia de gold (idempotente). Não dá gold por si só —
  * só habilita o ganho automático por mensagem. Jogar peixe/pet e o /gold entrar
@@ -442,23 +619,24 @@ export function enrollPlayer(groupId, player) {
  * Tira a pessoa da economia: zera o gold e todos os itens (escudo, lanças,
  * roubos extras, sequência). Depois disso ela para de ganhar gold automático.
  *
- * @returns {{wasIn: boolean, had: number}} had = gold que ela tinha antes
+ * @returns {{wasIn: boolean, had: number, invested: number}} had = saldo líquido antes; invested = o que estava no banco
  */
 export function leaveEconomy(groupId, player) {
-  if (!groupId || !player) return { wasIn: false, had: 0 };
+  if (!groupId || !player) return { wasIn: false, had: 0, invested: 0 };
 
   const all = readAll();
   const account = all[groupId]?.[player];
 
   if (!account || !enrolled(account)) {
-    return { wasIn: false, had: 0 };
+    return { wasIn: false, had: 0, invested: 0 };
   }
 
   const had = account.gold || 0;
+  const invested = account.invest?.principal || 0;
   all[groupId][player] = freshAccount(); // zera tudo; joined volta a false
 
   writeAll(all);
-  return { wasIn: true, had };
+  return { wasIn: true, had, invested };
 }
 
 /**
