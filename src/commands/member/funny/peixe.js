@@ -233,6 +233,7 @@ export default {
     isGroup,
     remoteJid,
     sendGifFromFile,
+    sendReact,
     socket,
     userLid,
     webMessage,
@@ -250,6 +251,9 @@ export default {
         );
       }
     }
+
+    // Reage na mensagem do pescador (uma reação só com os dois emojis).
+    await sendReact("🎣🐟");
 
     const result = drawCatch();
     const mention = `@${onlyNumbers(userLid)}`;
