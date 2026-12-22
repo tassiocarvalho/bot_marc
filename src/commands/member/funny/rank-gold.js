@@ -36,7 +36,7 @@ export default {
 
     const lines = ranking.map(
       (entry, index) =>
-        `${MEDALS[index] || `*${index + 1}.*`} @${onlyNumbers(entry.player)} — 🪙 *${fmt(entry.gold)}*${entry.shielded ? " 🛡️" : ""}`,
+        `${MEDALS[index] || `*${index + 1}.*`} @${onlyNumbers(entry.player)} — 🪙 *${fmt(entry.gold)}*${entry.divineShielded ? " ✨🛡️" : entry.shielded ? " 🛡️" : ""}`,
     );
 
     await sendReply(

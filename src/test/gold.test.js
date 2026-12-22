@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   DAILY_BASE,
   DAILY_STREAK_STEP,
+  DIVINE_SHIELD_COST,
   DONATE_MIN_BALANCE,
   EXTRA_ROB_COST,
   GIFT_JACKPOT_MULT,
@@ -16,9 +17,11 @@ import {
   ROB_FINE_MIN,
   SHIELD_COST,
   addGold,
+  buyDivineShield,
   buyExtraRob,
   buyLanca,
   buyShield,
+  getAccount,
   claimDailyGift,
   claimMessageDaily,
   donateGold,
@@ -431,5 +434,54 @@ describe("gold: ranking", () => {
       ranking.map((entry) => entry.player),
       [B, A],
     );
+  });
+});
+
+describe("gold: escudo divino", () => {
+  it("compra: debita o custo e fica inquebrável", () => {
+    addGold(G, A, DIVINE_SHIELD_COST + 100);
+    const result = buyDivineShield(G, A, T);
+    assert.equal(result.cost, DIVINE_SHIELD_COST);
+    assert.equal(result.total, 100);
+    assert.ok(getAccount(G, A, T).divineShielded);
+    assert.ok(hasShield(G, A, T));
+  });
+
+  it("sem gold suficiente não compra", () => {
+    addGold(G, A, DIVINE_SHIELD_COST - 1);
+    assert.equal(buyDivineShield(G, A, T).error, "NO_GOLD");
+  });
+
+  it("não empilha enquanto ativo", () => {
+    addGold(G, A, DIVINE_SHIELD_COST * 3);
+    buyDivineShield(G, A, T);
+    assert.equal(buyDivineShield(G, A, T).error, "ACTIVE");
+    assert.equal(getGold(G, A), DIVINE_SHIELD_COST * 2);
+  });
+
+  it("roubo bate na parede divina sem gastar roubo", () => {
+    addGold(G, A, DIVINE_SHIELD_COST);
+    addGold(G, B, 1000);
+    buyDivineShield(G, A, T);
+    const orig = Math.random;
+    Math.random = () => 0; // forçaria quebra de escudo normal, mas divino não quebra
+    try {
+      const result = robPlayer(G, B, A, T);
+      assert.equal(result.outcome, "SHIELDED");
+      assert.equal(result.divine, true);
+    } finally {
+      Math.random = orig;
+    }
+    assert.equal(getGold(G, A), 0); // nada foi roubado
+  });
+
+  it("lança não fura o escudo divino e não é consumida", () => {
+    addGold(G, A, DIVINE_SHIELD_COST);
+    addGold(G, B, LANCA_COST + 500);
+    buyDivineShield(G, A, T);
+    buyLanca(G, B, T);
+    const result = useLanca(G, B, A, T);
+    assert.equal(result.outcome, "DIVINE");
+    assert.equal(getAccount(G, B, T).lancas, 1); // guardou a lança
   });
 });

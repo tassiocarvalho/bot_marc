@@ -65,7 +65,9 @@ export default {
 
       case "SHIELDED":
         return sendReply(
-          `🛡️ @${onlyNumbers(target)} está com escudo! Você bateu na parede e voltou de mãos abanando. 😹`,
+          result.divine
+            ? `✨🛡️ @${onlyNumbers(target)} está com *ESCUDO DIVINO*! Você bateu numa parede sagrada e foi repelido sem nem gastar um roubo. 🙏😇`
+            : `🛡️ @${onlyNumbers(target)} está com escudo! Você bateu na parede e voltou de mãos abanando. 😹`,
           [target],
         );
 

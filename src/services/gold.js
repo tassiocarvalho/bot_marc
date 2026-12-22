@@ -44,6 +44,11 @@ export const SHIELD_BREAK_CHANCE = 0.25; // chance de um roubo normal quebrar o 
 export const SHIELD_FRAGILE_BREAK_CHANCE = 0.6; // chance enquanto o escudo está fragilizado
 export const SHIELD_FRAGILE_MS = 30 * MINUTE; // quanto dura a fragilidade da lança
 
+// Escudo divino (/escudodivino): caro, mas INQUEBRÁVEL e IMPENETRÁVEL. Nenhum
+// roubo e nenhuma lança atravessa enquanto estiver ativo. Dura pouco de propósito.
+export const DIVINE_SHIELD_COST = 400;
+export const DIVINE_SHIELD_HOURS = 6;
+
 // Lança (/lanca): consumível ofensivo. Só serve contra quem tem escudo. Tem
 // alta chance de QUEBRAR o escudo, mas não garante o roubo. Quando não quebra,
 // deixa o escudo fragilizado (bem mais fácil de quebrar) por SHIELD_FRAGILE_MS.
@@ -89,6 +94,7 @@ function freshAccount() {
     dailyGift: { last: null },
     shieldUntil: 0,
     shieldFragileUntil: 0,
+    divineShieldUntil: 0,
     robLog: [],
     extraRobs: 0,
     lancas: 0,
@@ -137,13 +143,16 @@ export function getAccount(groupId, player, now = Date.now()) {
     shielded: (account.shieldUntil || 0) > now,
     shieldUntil: account.shieldUntil || 0,
     shieldFragile: (account.shieldFragileUntil || 0) > now,
+    divineShielded: (account.divineShieldUntil || 0) > now,
+    divineShieldUntil: account.divineShieldUntil || 0,
     lancas: account.lancas || 0,
     extraRobs: account.extraRobs || 0,
   };
 }
 
 export function hasShield(groupId, player, now = Date.now()) {
-  return getAccount(groupId, player, now).shielded;
+  const account = getAccount(groupId, player, now);
+  return account.shielded || account.divineShielded;
 }
 
 /** A pessoa está participando da economia de gold neste grupo? */
@@ -164,6 +173,7 @@ export function getRanking(groupId) {
       player,
       gold: account.gold || 0,
       shielded: (account.shieldUntil || 0) > Date.now(),
+      divineShielded: (account.divineShieldUntil || 0) > Date.now(),
     }))
     .filter((entry) => entry.gold > 0)
     .sort((a, b) => b.gold - a.gold);
@@ -330,6 +340,42 @@ export function buyShield(groupId, player, now = Date.now()) {
 }
 
 /**
+ * Compra o escudo divino: caro, dura DIVINE_SHIELD_HOURS e é INQUEBRÁVEL —
+ * nenhum roubo e nenhuma lança atravessa enquanto estiver ativo. Não renova nem
+ * empilha: se já tiver um divino ativo, não deixa gastar à toa.
+ *
+ * @returns {{cost, until, hours, total} | {error: "NO_GOLD", need, have} | {error: "ACTIVE", until}}
+ */
+export function buyDivineShield(groupId, player, now = Date.now()) {
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+
+  // Já tem um escudo divino ativo? Não deixa comprar outro por cima.
+  if ((account.divineShieldUntil || 0) > now) {
+    writeAll(all);
+    return { error: "ACTIVE", until: account.divineShieldUntil };
+  }
+
+  if ((account.gold || 0) < DIVINE_SHIELD_COST) {
+    return { error: "NO_GOLD", need: DIVINE_SHIELD_COST, have: account.gold || 0 };
+  }
+
+  account.gold -= DIVINE_SHIELD_COST;
+  account.divineShieldUntil = now + DIVINE_SHIELD_HOURS * HOUR;
+  // O divino torna qualquer fragilidade irrelevante; limpa pra não sobrar sujeira.
+  account.shieldFragileUntil = 0;
+
+  writeAll(all);
+  return {
+    cost: DIVINE_SHIELD_COST,
+    until: account.divineShieldUntil,
+    hours: DIVINE_SHIELD_HOURS,
+    total: account.gold,
+  };
+}
+
+/**
  * Compra uma lança (consumível ofensivo contra escudo). Acumula no inventário.
  *
  * @returns {{cost, lancas, total} | {error: "NO_GOLD", need, have}}
@@ -455,6 +501,13 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     return { outcome: "COOLDOWN", waitMs: Math.max(MINUTE, nextFreeAt - now) };
   }
 
+  // Escudo divino é inquebrável: nenhum roubo passa e ele nunca estilhaça.
+  // Nem gasta o roubo do ladrão — bate na parede divina e volta.
+  if ((targetAcc.divineShieldUntil || 0) > now) {
+    writeAll(all);
+    return { outcome: "SHIELDED", divine: true };
+  }
+
   // Única defesa do alvo é o escudo; fora isso, todos podem atacar ao mesmo
   // tempo (não há proteção por alvo). Mas o escudo não é eterno: cada ataque
   // tem uma chance de estilhaçá-lo (maior se a lança já o deixou fragilizado).
@@ -531,7 +584,7 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
  * de QUEBRAR o escudo, mas não garante o roubo. Se não quebrar, fragiliza o
  * escudo (fica fácil de quebrar) por SHIELD_FRAGILE_MS. Consome 1 lança.
  *
- * @returns {object} { outcome: "SELF"|"NO_LANCA"|"NO_SHIELD"|"FRAGILE"|"BROKE_ROBBED"|"BROKE_NO_ROB", ... }
+ * @returns {object} { outcome: "SELF"|"NO_LANCA"|"NO_SHIELD"|"DIVINE"|"FRAGILE"|"BROKE_ROBBED"|"BROKE_NO_ROB", ... }
  */
 export function useLanca(groupId, attacker, target, now = Date.now()) {
   if (!attacker || !target || attacker === target) {
@@ -546,6 +599,11 @@ export function useLanca(groupId, attacker, target, now = Date.now()) {
   // Precisa ter uma lança no inventário.
   if ((attackerAcc.lancas || 0) < 1) {
     return { outcome: "NO_LANCA" };
+  }
+
+  // Escudo divino é impenetrável: a lança nem arranha e NÃO é gasta.
+  if ((targetAcc.divineShieldUntil || 0) > now) {
+    return { outcome: "DIVINE" };
   }
 
   // Só serve contra quem está com escudo ativo.

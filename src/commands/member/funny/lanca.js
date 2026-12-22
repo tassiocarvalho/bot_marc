@@ -86,6 +86,11 @@ Use com *${prefix}lanca @alguém de escudo*: ${Math.round(LANCA_BREAK_CHANCE * 1
           `🏹 A lança só serve contra quem está de escudo, e @${onlyNumbers(target)} não tá protegido. Use o *${prefix}roubar* normal!`,
         );
 
+      case "DIVINE":
+        throw new WarningError(
+          `✨🛡️ @${onlyNumbers(target)} está com *ESCUDO DIVINO*! A lança nem arranhou a proteção sagrada — você guardou ela de volta no arsenal. 🙏`,
+        );
+
       case "FRAGILE":
         return sendReply(
           `🏹 *A LANÇA RICOCHETEOU!* 🏹

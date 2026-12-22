@@ -6,6 +6,8 @@
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import {
+  DIVINE_SHIELD_COST,
+  DIVINE_SHIELD_HOURS,
   ROB_CAP,
   SHIELD_COST,
   SHIELD_HOURS,
@@ -29,7 +31,8 @@ Acumule gold e vire o mais rico do grupo!
 💰 *${prefix}gold* — seu saldo e escudo
 🎁 *${prefix}diario* — presente do dia (1x por dia)
 🎰 *${prefix}cassino* — caça-níquel 777 (pote do grupo)
-🛡️ *${prefix}escudo* — fica imune a roubo (${fmt(SHIELD_COST)} gold / ${SHIELD_HOURS}h)
+🛡️ *${prefix}escudo* — protege de roubo (${fmt(SHIELD_COST)} gold / ${SHIELD_HOURS}h; pode quebrar)
+✨ *${prefix}escudodivino* — escudo INQUEBRÁVEL (${fmt(DIVINE_SHIELD_COST)} gold / ${DIVINE_SHIELD_HOURS}h)
 🦹 *${prefix}roubar @fulano* — tenta roubar o gold de alguém
 🎁 *${prefix}doar @fulano 50* — doa gold (precisa ter acima de 100)
 🏆 *${prefix}rankgold* — top 10 mais ricos
@@ -137,7 +140,7 @@ Você para de ganhar gold automático por mensagem. Pra voltar: *${prefix}peixe*
 
       const lines = ranking.map(
         (entry, index) =>
-          `${MEDALS[index] || `*${index + 1}.*`} @${onlyNumbers(entry.player)} — 🪙 *${fmt(entry.gold)}*${entry.shielded ? " 🛡️" : ""}`,
+          `${MEDALS[index] || `*${index + 1}.*`} @${onlyNumbers(entry.player)} — 🪙 *${fmt(entry.gold)}*${entry.divineShielded ? " ✨🛡️" : entry.shielded ? " 🛡️" : ""}`,
       );
 
       return sendReply(
@@ -161,9 +164,14 @@ Pra entrar: jogue *${prefix}peixe*, cuide do *${prefix}pet* ou use *${prefix}gol
       );
     }
 
-    const shieldLine = account.shielded
-      ? `🛡️ Escudo ativo por mais ${formatDuration(account.shieldUntil - Date.now())}${account.shieldFragile ? " ⚠️ (fragilizado!)" : ""}`
-      : `🛡️ Sem escudo (compre com *${prefix}escudo*)`;
+    let shieldLine;
+    if (account.divineShielded) {
+      shieldLine = `✨🛡️ *Escudo DIVINO* ativo por mais ${formatDuration(account.divineShieldUntil - Date.now())} (inquebrável!)`;
+    } else if (account.shielded) {
+      shieldLine = `🛡️ Escudo ativo por mais ${formatDuration(account.shieldUntil - Date.now())}${account.shieldFragile ? " ⚠️ (fragilizado!)" : ""}`;
+    } else {
+      shieldLine = `🛡️ Sem escudo (compre com *${prefix}escudo* ou *${prefix}escudodivino*)`;
+    }
     const streakLine = account.streak
       ? `🔥 Sequência de dias: ${account.streak}`
       : "";
