@@ -1,7 +1,7 @@
 import path from "node:path";
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
-import { addGold, getGold } from "../../../services/gold.js";
+import { addGold, enrollPlayer, getGold } from "../../../services/gold.js";
 import { addFishingCatch } from "../../../utils/database.js";
 import { FUNNY_DIR } from "../../../utils/funnyMeter.js";
 import { onlyNumbers } from "../../../utils/index.js";
@@ -15,10 +15,6 @@ const GIFS_DIR = path.resolve(FUNNY_DIR, "peixe");
 const PLAYS_PER_HOUR = 5;
 const WINDOW_IN_MILLISECONDS = 60 * 60 * 1000;
 const playLog = new Map();
-
-// Gold mínimo para poder jogar a vara. Mantém a pesca como atividade da
-// economia (quem está quebrado precisa se recuperar de outro jeito).
-const MIN_GOLD_TO_FISH = 30;
 
 /**
  * Deixa pescar? Guarda os horários das últimas jogadas e descarta as que já
@@ -245,16 +241,9 @@ export default {
     // ID canônico (mesmo usado no pet e no gold), com queda para o userLid.
     const player = (await getSenderPlayerId(socket, webMessage)) || userLid;
 
-    // O limite e o custo valem só em grupo (onde existe economia/rank); no pv
-    // é livre.
+    // O limite vale só em grupo (onde existe rank); no pv é livre. Pescar é de
+    // graça: é uma das portas de entrada pra começar a ganhar gold.
     if (isGroup) {
-      // Precisa de um saldo mínimo para participar da pesca.
-      if (getGold(remoteJid, player) < MIN_GOLD_TO_FISH) {
-        throw new WarningError(
-          `🎣 Pescar exige pelo menos *${MIN_GOLD_TO_FISH} gold*. Junte uma grana e volte pra molhar a linha.`,
-        );
-      }
-
       const { allowed, minutesLeft } = registerPlay(`${remoteJid}:${player}`);
 
       if (!allowed) {
@@ -262,6 +251,10 @@ export default {
           `🎣 Calma, pescador! Você já pescou ${PLAYS_PER_HOUR} vezes nesta última hora. Descanse a vara e volte em ${minutesLeft} min.`,
         );
       }
+
+      // Jogar peixe coloca a pessoa na economia de gold (passa a ganhar o
+      // bônus automático por mensagem do dia).
+      enrollPlayer(remoteJid, player);
     }
 
     // Reage na mensagem do pescador. O WhatsApp só aceita 1 emoji por reação,

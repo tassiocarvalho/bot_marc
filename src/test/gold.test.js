@@ -7,22 +7,30 @@ import {
   DAILY_BASE,
   DAILY_STREAK_STEP,
   DONATE_MIN_BALANCE,
+  EXTRA_ROB_COST,
   GIFT_JACKPOT_MULT,
   GIFT_MIN,
+  LANCA_COST,
   ROB_CAP,
   ROB_FINE_MAX,
   ROB_FINE_MIN,
   SHIELD_COST,
   addGold,
+  buyExtraRob,
+  buyLanca,
   buyShield,
   claimDailyGift,
   claimMessageDaily,
   donateGold,
+  enrollPlayer,
   getGold,
   getRanking,
   hasShield,
+  isInEconomy,
+  leaveEconomy,
   robPlayer,
   setGoldFile,
+  useLanca,
 } from "../services/gold.js";
 
 const G = "120363000000000000@g.us";
@@ -48,6 +56,7 @@ afterEach(() => {
 
 describe("gold: ganhos", () => {
   it("daily da 1ª mensagem: 1x por dia, com sequência", () => {
+    enrollPlayer(G, A); // só participantes ganham o diário automático
     const first = claimMessageDaily(G, A, T);
     assert.equal(first.earned, DAILY_BASE);
     assert.equal(first.streak, 1);
@@ -80,6 +89,57 @@ describe("gold: ganhos", () => {
     } finally {
       Math.random = real;
     }
+  });
+});
+
+describe("gold: entrar/sair da economia", () => {
+  it("quem não participa não ganha gold automático por mensagem", () => {
+    assert.equal(isInEconomy(G, A), false);
+    assert.equal(claimMessageDaily(G, A, T), null, "sem participar, não ganha");
+    assert.equal(getGold(G, A), 0);
+  });
+
+  it("entrar habilita o ganho automático por mensagem", () => {
+    const { already } = enrollPlayer(G, A);
+    assert.equal(already, false);
+    assert.equal(isInEconomy(G, A), true);
+
+    const daily = claimMessageDaily(G, A, T);
+    assert.equal(daily.earned, DAILY_BASE);
+
+    // Entrar de novo acusa que já participava.
+    assert.equal(enrollPlayer(G, A).already, true);
+  });
+
+  it("jogar (ganhar gold via addGold) coloca na economia de forma durável", () => {
+    addGold(G, A, 50);
+    assert.equal(isInEconomy(G, A), true);
+    // Mesmo roubada até zerar, continua participando.
+    addGold(G, A, -999);
+    assert.equal(getGold(G, A), 0);
+    assert.equal(isInEconomy(G, A), true);
+    assert.ok(claimMessageDaily(G, A, T), "ainda ganha o diário");
+  });
+
+  it("sair zera o gold e os itens, e tira da economia", () => {
+    addGold(G, A, 500);
+    buyShield(G, A, T);
+    assert.equal(isInEconomy(G, A), true);
+
+    const result = leaveEconomy(G, A);
+    assert.equal(result.wasIn, true);
+    assert.equal(result.had, 500 - SHIELD_COST);
+    assert.equal(getGold(G, A), 0);
+    assert.equal(hasShield(G, A, T), false);
+    assert.equal(isInEconomy(G, A), false);
+    // Depois de sair, volta a não ganhar gold automático.
+    assert.equal(claimMessageDaily(G, A, T), null);
+  });
+
+  it("sair de quem nunca entrou não faz nada", () => {
+    const result = leaveEconomy(G, A);
+    assert.equal(result.wasIn, false);
+    assert.equal(result.had, 0);
   });
 });
 
@@ -226,6 +286,113 @@ describe("gold: roubo", () => {
     addGold(G, A, 500);
     addGold(G, B, 5);
     assert.equal(robPlayer(G, A, B, T).outcome, "TOO_POOR");
+  });
+});
+
+describe("gold: lança", () => {
+  it("compra cobra o gold e acumula no arsenal; sem gold não compra", () => {
+    assert.equal(buyLanca(G, A, T).error, "NO_GOLD");
+    addGold(G, A, LANCA_COST + 10);
+    const result = buyLanca(G, A, T);
+    assert.equal(result.cost, LANCA_COST);
+    assert.equal(result.lancas, 1);
+    assert.equal(getGold(G, A), 10);
+  });
+
+  it("só pode ser usada em quem tem escudo, e precisa ter lança", () => {
+    addGold(G, B, 1000); // B sem escudo
+    assert.equal(useLanca(G, A, B, T).outcome, "NO_LANCA");
+
+    addGold(G, A, LANCA_COST);
+    buyLanca(G, A, T);
+    assert.equal(useLanca(G, A, B, T).outcome, "NO_SHIELD");
+  });
+
+  it("quebra o escudo e rouba (consome a lança)", () => {
+    const real = Math.random;
+    Math.random = () => 0; // quebra (0<0.8) e rouba (0<0.7)
+    try {
+      addGold(G, B, 1000);
+      buyShield(G, B, T);
+      addGold(G, A, LANCA_COST);
+      buyLanca(G, A, T);
+
+      const result = useLanca(G, A, B, T);
+      assert.equal(result.outcome, "BROKE_ROBBED");
+      assert.ok(result.stolen >= 1);
+      assert.equal(result.lancasLeft, 0);
+      assert.equal(hasShield(G, B, T), false, "escudo foi quebrado");
+    } finally {
+      Math.random = real;
+    }
+  });
+
+  it("quebra mas o alvo defende o ouro (quebrou, não roubou)", () => {
+    const real = Math.random;
+    const seq = [0, 0.99]; // quebra (0<0.8), mas falha o roubo (0.99>=0.7)
+    let i = 0;
+    Math.random = () => seq[i++] ?? 0.99;
+    try {
+      addGold(G, B, 1000);
+      buyShield(G, B, T);
+      const targetGold = getGold(G, B); // já descontou o escudo
+      addGold(G, A, LANCA_COST);
+      buyLanca(G, A, T);
+
+      const result = useLanca(G, A, B, T);
+      assert.equal(result.outcome, "BROKE_NO_ROB");
+      assert.equal(hasShield(G, B, T), false, "mesmo sem roubar, o escudo quebra");
+      assert.equal(getGold(G, B), targetGold, "o alvo não perdeu gold no roubo");
+    } finally {
+      Math.random = real;
+    }
+  });
+
+  it("quando não quebra, fragiliza o escudo por 30min (roubo normal fica mais fácil)", () => {
+    const real = Math.random;
+    Math.random = () => 0.9; // 0.9 >= 0.8: não quebra
+    try {
+      addGold(G, B, 1000);
+      buyShield(G, B, T);
+      addGold(G, A, LANCA_COST);
+      buyLanca(G, A, T);
+
+      const lanca = useLanca(G, A, B, T);
+      assert.equal(lanca.outcome, "FRAGILE");
+      assert.equal(hasShield(G, B, T), true, "o escudo continua de pé, só fragilizado");
+
+      // Escudo fragilizado: um roubo normal com sorte média (0.5) já estoura
+      // (passa de 25% pra 60%).
+      Math.random = () => 0.5;
+      addGold(G, "333@lid", 1000);
+      assert.equal(robPlayer(G, "333@lid", B, T).outcome, "SHIELD_BROKEN");
+    } finally {
+      Math.random = real;
+    }
+  });
+});
+
+describe("gold: roubo extra comprado", () => {
+  it("+1 roubo deixa o ladrão dar um 4º roubo na mesma janela", () => {
+    const real = Math.random;
+    Math.random = () => 0;
+    try {
+      for (const t of ["t1@lid", "t2@lid", "t3@lid", "t4@lid", "t5@lid"]) {
+        addGold(G, t, 1000);
+      }
+      addGold(G, A, EXTRA_ROB_COST);
+      assert.equal(buyExtraRob(G, A, T).extraRobs, 1);
+
+      // 3 grátis + 1 comprado = 4 roubos; o 5º entra em cooldown.
+      assert.equal(robPlayer(G, A, "t1@lid", T).outcome, "SUCCESS");
+      assert.equal(robPlayer(G, A, "t2@lid", T).outcome, "SUCCESS");
+      assert.equal(robPlayer(G, A, "t3@lid", T).outcome, "SUCCESS");
+      const fourth = robPlayer(G, A, "t4@lid", T);
+      assert.equal(fourth.outcome, "SUCCESS", "o 4º usa o roubo comprado");
+      assert.equal(robPlayer(G, A, "t5@lid", T).outcome, "COOLDOWN");
+    } finally {
+      Math.random = real;
+    }
   });
 });
 

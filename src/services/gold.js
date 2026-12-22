@@ -40,7 +40,15 @@ export const GIFT_JACKPOT_MULT = 3;
 export const SHIELD_COST = 200;
 export const SHIELD_HOURS = 12;
 export const SHIELD_MAX_HOURS = 24; // teto ao renovar
-export const SHIELD_BREAK_CHANCE = 0.25; // chance de cada ataque quebrar o escudo
+export const SHIELD_BREAK_CHANCE = 0.25; // chance de um roubo normal quebrar o escudo
+export const SHIELD_FRAGILE_BREAK_CHANCE = 0.6; // chance enquanto o escudo está fragilizado
+export const SHIELD_FRAGILE_MS = 30 * MINUTE; // quanto dura a fragilidade da lança
+
+// Lança (/lanca): consumível ofensivo. Só serve contra quem tem escudo. Tem
+// alta chance de QUEBRAR o escudo, mas não garante o roubo. Quando não quebra,
+// deixa o escudo fragilizado (bem mais fácil de quebrar) por SHIELD_FRAGILE_MS.
+export const LANCA_COST = 150;
+export const LANCA_BREAK_CHANCE = 0.8;
 
 // Doação (/doar): só pode doar quem tem ACIMA deste saldo.
 export const DONATE_MIN_BALANCE = 100;
@@ -55,6 +63,7 @@ export const ROB_CAP = 500; // teto do que dá pra levar de uma vez
 export const ROB_MIN_TARGET = 30; // só vale roubar quem tem pelo menos isso
 export const ROB_FINE_MIN = 40; // multa paga ao alvo quando o roubo falha (aleatória)
 export const ROB_FINE_MAX = 80;
+export const EXTRA_ROB_COST = 100; // preço de +1 roubo (/maisroubo), usado quando a janela estoura
 // Sem proteção por alvo: qualquer um pode atacar qualquer um ao mesmo tempo.
 // A única defesa é o escudo (/escudo); o freio do ladrão é o limite por janela.
 
@@ -75,11 +84,24 @@ function writeAll(data) {
 function freshAccount() {
   return {
     gold: 0,
+    joined: false,
     dailyMsg: { last: null, streak: 0 },
     dailyGift: { last: null },
     shieldUntil: 0,
+    shieldFragileUntil: 0,
     robLog: [],
+    extraRobs: 0,
+    lancas: 0,
   };
+}
+
+/**
+ * A pessoa participa da economia de gold? É considerada dentro se entrou de
+ * propósito (joined) ou se já tem gold — isso mantém quem já jogava antes
+ * desta regra sem precisar "entrar" de novo.
+ */
+function enrolled(account) {
+  return account?.joined === true || (account?.gold || 0) > 0;
 }
 
 function getAccountFrom(group, player) {
@@ -110,14 +132,26 @@ export function getAccount(groupId, player, now = Date.now()) {
 
   return {
     gold: account.gold || 0,
+    joined: enrolled(account),
     streak: account.dailyMsg?.streak || 0,
     shielded: (account.shieldUntil || 0) > now,
     shieldUntil: account.shieldUntil || 0,
+    shieldFragile: (account.shieldFragileUntil || 0) > now,
+    lancas: account.lancas || 0,
+    extraRobs: account.extraRobs || 0,
   };
 }
 
 export function hasShield(groupId, player, now = Date.now()) {
   return getAccount(groupId, player, now).shielded;
+}
+
+/** A pessoa está participando da economia de gold neste grupo? */
+export function isInEconomy(groupId, player) {
+  const all = readAll();
+  const account = all[groupId]?.[player];
+
+  return account ? enrolled(account) : false;
 }
 
 /** Ranking do grupo, do mais rico para o mais pobre (só quem tem > 0). */
@@ -153,6 +187,9 @@ export function addGold(groupId, player, amount) {
   const account = getAccountFrom(all[groupId], player);
 
   account.gold = Math.max(0, (account.gold || 0) + rounded);
+  // Ganhar gold por um jogo (peixe, pet, futuros) coloca a pessoa na economia
+  // de forma durável — mesmo que depois seja roubada até zerar.
+  account.joined = true;
 
   writeAll(all);
   return account.gold;
@@ -196,6 +233,14 @@ export function claimMessageDaily(groupId, player, now = Date.now()) {
   const all = readAll();
   all[groupId] ??= {};
   const account = getAccountFrom(all[groupId], player);
+
+  // Só ganha o gold automático por mensagem quem participa da economia. Quem
+  // nunca jogou/entrou (ex.: alguém que acabou de entrar no grupo) não ganha
+  // nada só por mandar mensagem.
+  if (!enrolled(account)) {
+    return null;
+  }
+
   const today = dayKey(now);
 
   if (account.dailyMsg.last === today) {
@@ -230,6 +275,8 @@ export function claimDailyGift(groupId, player, now = Date.now()) {
     return { error: "ALREADY" };
   }
 
+  // Pegar o presente diário é uma ação ativa: também coloca a pessoa na economia.
+  account.joined = true;
   account.dailyGift.last = today;
 
   let earned = GIFT_MIN + Math.floor(Math.random() * (GIFT_MAX - GIFT_MIN + 1));
@@ -283,6 +330,92 @@ export function buyShield(groupId, player, now = Date.now()) {
 }
 
 /**
+ * Compra uma lança (consumível ofensivo contra escudo). Acumula no inventário.
+ *
+ * @returns {{cost, lancas, total} | {error: "NO_GOLD", need, have}}
+ */
+export function buyLanca(groupId, player, now = Date.now()) {
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+
+  if ((account.gold || 0) < LANCA_COST) {
+    return { error: "NO_GOLD", need: LANCA_COST, have: account.gold || 0 };
+  }
+
+  account.gold -= LANCA_COST;
+  account.lancas = (account.lancas || 0) + 1;
+
+  writeAll(all);
+  return { cost: LANCA_COST, lancas: account.lancas, total: account.gold };
+}
+
+/**
+ * Compra +1 roubo (/maisroubo). Vira um crédito que só é usado depois que a
+ * janela grátis de roubos estoura.
+ *
+ * @returns {{cost, extraRobs, total} | {error: "NO_GOLD", need, have}}
+ */
+export function buyExtraRob(groupId, player, now = Date.now()) {
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+
+  if ((account.gold || 0) < EXTRA_ROB_COST) {
+    return { error: "NO_GOLD", need: EXTRA_ROB_COST, have: account.gold || 0 };
+  }
+
+  account.gold -= EXTRA_ROB_COST;
+  account.extraRobs = (account.extraRobs || 0) + 1;
+
+  writeAll(all);
+  return { cost: EXTRA_ROB_COST, extraRobs: account.extraRobs, total: account.gold };
+}
+
+/**
+ * Coloca a pessoa na economia de gold (idempotente). Não dá gold por si só —
+ * só habilita o ganho automático por mensagem. Jogar peixe/pet e o /gold entrar
+ * chamam isso.
+ *
+ * @returns {{already: boolean}} already = já participava antes
+ */
+export function enrollPlayer(groupId, player) {
+  if (!groupId || !player) return { already: false };
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+  const already = enrolled(account);
+
+  account.joined = true;
+  writeAll(all);
+  return { already };
+}
+
+/**
+ * Tira a pessoa da economia: zera o gold e todos os itens (escudo, lanças,
+ * roubos extras, sequência). Depois disso ela para de ganhar gold automático.
+ *
+ * @returns {{wasIn: boolean, had: number}} had = gold que ela tinha antes
+ */
+export function leaveEconomy(groupId, player) {
+  if (!groupId || !player) return { wasIn: false, had: 0 };
+
+  const all = readAll();
+  const account = all[groupId]?.[player];
+
+  if (!account || !enrolled(account)) {
+    return { wasIn: false, had: 0 };
+  }
+
+  const had = account.gold || 0;
+  all[groupId][player] = freshAccount(); // zera tudo; joined volta a false
+
+  writeAll(all);
+  return { wasIn: true, had };
+}
+
+/**
  * Tenta roubar o alvo. Vários resultados, todos com limites anti-abuso.
  *
  * @returns {object} { outcome: "SUCCESS"|"FAIL"|"SHIELDED"|"SHIELD_BROKEN"|"COOLDOWN"|"TOO_POOR"|"SELF", ... }
@@ -298,33 +431,47 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
   const targetAcc = getAccountFrom(all[groupId], target);
 
   // Checagens que NÃO consomem um roubo (o ladrão nem chegou a agir).
-  // O ladrão pode roubar até ROB_MAX_PER_WINDOW vezes na janela.
-  const recentRobs = (robberAcc.robLog || []).filter(
+  // O ladrão tem ROB_MAX_PER_WINDOW roubos grátis por janela, mais os roubos
+  // extras comprados (/maisroubo), que só entram quando a janela estoura.
+  robberAcc.robLog = (robberAcc.robLog || []).filter(
     (time) => now - time < ROB_COOLDOWN,
   );
 
-  if (recentRobs.length >= ROB_MAX_PER_WINDOW) {
-    const nextFreeAt = recentRobs[0] + ROB_COOLDOWN;
-    robberAcc.robLog = recentRobs;
+  const freeLeft = () => Math.max(0, ROB_MAX_PER_WINDOW - robberAcc.robLog.length);
+  const robsAvailable = () => freeLeft() + (robberAcc.extraRobs || 0);
+
+  // Gasta um roubo: usa primeiro a janela grátis, depois os roubos comprados.
+  const spendRob = () => {
+    if (robberAcc.robLog.length < ROB_MAX_PER_WINDOW) {
+      robberAcc.robLog.push(now);
+    } else {
+      robberAcc.extraRobs = Math.max(0, (robberAcc.extraRobs || 0) - 1);
+    }
+  };
+
+  if (robsAvailable() <= 0) {
+    const nextFreeAt = robberAcc.robLog[0] + ROB_COOLDOWN;
     writeAll(all);
     return { outcome: "COOLDOWN", waitMs: Math.max(MINUTE, nextFreeAt - now) };
   }
 
   // Única defesa do alvo é o escudo; fora isso, todos podem atacar ao mesmo
   // tempo (não há proteção por alvo). Mas o escudo não é eterno: cada ataque
-  // tem uma chance de estilhaçá-lo. Quando quebra, o escudo absorve ESTE
-  // ataque (bloqueia dessa vez) e some — o próximo roubo já passa. Quebrar
-  // gasta um roubo da janela (o ladrão de fato agiu).
+  // tem uma chance de estilhaçá-lo (maior se a lança já o deixou fragilizado).
+  // Quando quebra, o escudo absorve ESTE ataque (bloqueia dessa vez) e some —
+  // o próximo roubo já passa. Quebrar gasta um roubo (o ladrão de fato agiu).
   if ((targetAcc.shieldUntil || 0) > now) {
-    if (Math.random() < SHIELD_BREAK_CHANCE) {
-      recentRobs.push(now);
-      robberAcc.robLog = recentRobs;
+    const breakChance =
+      (targetAcc.shieldFragileUntil || 0) > now
+        ? SHIELD_FRAGILE_BREAK_CHANCE
+        : SHIELD_BREAK_CHANCE;
+
+    if (Math.random() < breakChance) {
+      spendRob();
       targetAcc.shieldUntil = 0;
+      targetAcc.shieldFragileUntil = 0;
       writeAll(all);
-      return {
-        outcome: "SHIELD_BROKEN",
-        robsLeft: ROB_MAX_PER_WINDOW - recentRobs.length,
-      };
+      return { outcome: "SHIELD_BROKEN", robsLeft: robsAvailable() };
     }
 
     writeAll(all);
@@ -336,10 +483,9 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     return { outcome: "TOO_POOR", min: ROB_MIN_TARGET };
   }
 
-  // A partir daqui é uma tentativa de verdade: gasta um roubo da janela.
-  recentRobs.push(now);
-  robberAcc.robLog = recentRobs;
-  const robsLeft = ROB_MAX_PER_WINDOW - recentRobs.length;
+  // A partir daqui é uma tentativa de verdade: gasta um roubo.
+  spendRob();
+  const robsLeft = robsAvailable();
   const success = Math.random() < ROB_SUCCESS_CHANCE;
 
   if (success) {
@@ -376,6 +522,86 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     fine,
     robsLeft,
     robberTotal: robberAcc.gold,
+    targetTotal: targetAcc.gold,
+  };
+}
+
+/**
+ * Usa uma lança contra o alvo. Só funciona em quem tem escudo. Tem alta chance
+ * de QUEBRAR o escudo, mas não garante o roubo. Se não quebrar, fragiliza o
+ * escudo (fica fácil de quebrar) por SHIELD_FRAGILE_MS. Consome 1 lança.
+ *
+ * @returns {object} { outcome: "SELF"|"NO_LANCA"|"NO_SHIELD"|"FRAGILE"|"BROKE_ROBBED"|"BROKE_NO_ROB", ... }
+ */
+export function useLanca(groupId, attacker, target, now = Date.now()) {
+  if (!attacker || !target || attacker === target) {
+    return { outcome: "SELF" };
+  }
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const attackerAcc = getAccountFrom(all[groupId], attacker);
+  const targetAcc = getAccountFrom(all[groupId], target);
+
+  // Precisa ter uma lança no inventário.
+  if ((attackerAcc.lancas || 0) < 1) {
+    return { outcome: "NO_LANCA" };
+  }
+
+  // Só serve contra quem está com escudo ativo.
+  if ((targetAcc.shieldUntil || 0) <= now) {
+    return { outcome: "NO_SHIELD" };
+  }
+
+  // Consome a lança (ela é gasta mesmo se não quebrar).
+  attackerAcc.lancas -= 1;
+  const lancasLeft = attackerAcc.lancas;
+
+  // Não quebrou: deixa o escudo fragilizado por um tempo.
+  if (Math.random() >= LANCA_BREAK_CHANCE) {
+    targetAcc.shieldFragileUntil = now + SHIELD_FRAGILE_MS;
+    writeAll(all);
+    return {
+      outcome: "FRAGILE",
+      lancasLeft,
+      fragileMs: SHIELD_FRAGILE_MS,
+    };
+  }
+
+  // Quebrou o escudo: ele some e a fragilidade some junto.
+  targetAcc.shieldUntil = 0;
+  targetAcc.shieldFragileUntil = 0;
+
+  // Tenta roubar — não é garantido. Alvo sem grana: quebrou mas não há o que levar.
+  const canRob =
+    (targetAcc.gold || 0) >= ROB_MIN_TARGET && Math.random() < ROB_SUCCESS_CHANCE;
+
+  if (!canRob) {
+    writeAll(all);
+    return {
+      outcome: "BROKE_NO_ROB",
+      lancasLeft,
+      robberTotal: attackerAcc.gold || 0,
+      targetTotal: targetAcc.gold || 0,
+    };
+  }
+
+  const percent =
+    ROB_MIN_PERCENT + Math.random() * (ROB_MAX_PERCENT - ROB_MIN_PERCENT);
+  const stolen = Math.min(
+    ROB_CAP,
+    Math.max(1, Math.floor((targetAcc.gold || 0) * percent)),
+  );
+
+  targetAcc.gold = Math.max(0, (targetAcc.gold || 0) - stolen);
+  attackerAcc.gold = Math.max(0, (attackerAcc.gold || 0) + stolen);
+
+  writeAll(all);
+  return {
+    outcome: "BROKE_ROBBED",
+    stolen,
+    lancasLeft,
+    robberTotal: attackerAcc.gold,
     targetTotal: targetAcc.gold,
   };
 }
