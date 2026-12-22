@@ -37,11 +37,10 @@ export const CASINO_MIN_BALANCE = 100; // só joga quem tem ACIMA disso
 export const CASINO_SPINS_PER_WINDOW = 5; // giros por janela, por pessoa
 export const CASINO_WINDOW_MS = 60 * 60 * 1000; // janela de 1 hora
 
-// Chances de cada trio (o resto é derrota). Probabilidades "razoáveis":
-// ganha algo ~1 em 10 giros, e o jackpot cheio é bem raro.
-export const CASINO_JACKPOT_CHANCE = 0.01; // 7️⃣7️⃣7️⃣ → pote inteiro (~1 em 100)
-export const CASINO_PRIZE50_CHANCE = 0.03; // 💲💲💲 → 50% do pote (~1 em 33)
-export const CASINO_PRIZE20_CHANCE = 0.06; // 😁😁😁 → 20% do pote (~1 em 17)
+// Chances de cada trio (o resto é derrota). Generosas: ganha algo ~1 em 3 giros.
+export const CASINO_JACKPOT_CHANCE = 0.05; // 7️⃣7️⃣7️⃣ → pote inteiro (1 em 20)
+export const CASINO_PRIZE50_CHANCE = 0.2; // 💲💲💲 → 50% do pote (1 em 5)
+export const CASINO_PRIZE20_CHANCE = 0.1; // 😁😁😁 → 20% do pote (1 em 10)
 
 const SEVEN = "7️⃣";
 const DOLLAR = "💲";
