@@ -54,7 +54,8 @@ export const ROB_CAP = 500; // teto do que dá pra levar de uma vez
 export const ROB_MIN_TARGET = 30; // só vale roubar quem tem pelo menos isso
 export const ROB_FINE_MIN = 40; // multa paga ao alvo quando o roubo falha (aleatória)
 export const ROB_FINE_MAX = 80;
-export const ROB_GRACE = 30 * MINUTE; // alvo recém-roubado fica um tempo protegido
+// Sem proteção por alvo: qualquer um pode atacar qualquer um ao mesmo tempo.
+// A única defesa é o escudo (/escudo); o freio do ladrão é o limite por janela.
 
 // ─────────────────────────── PERSISTÊNCIA ──────────────────────────────
 function readAll() {
@@ -77,7 +78,6 @@ function freshAccount() {
     dailyGift: { last: null },
     shieldUntil: 0,
     robLog: [],
-    safeUntil: 0,
   };
 }
 
@@ -284,7 +284,7 @@ export function buyShield(groupId, player, now = Date.now()) {
 /**
  * Tenta roubar o alvo. Vários resultados, todos com limites anti-abuso.
  *
- * @returns {object} { outcome: "SUCCESS"|"FAIL"|"SHIELDED"|"GRACE"|"COOLDOWN"|"TOO_POOR"|"SELF", ... }
+ * @returns {object} { outcome: "SUCCESS"|"FAIL"|"SHIELDED"|"COOLDOWN"|"TOO_POOR"|"SELF", ... }
  */
 export function robPlayer(groupId, robber, target, now = Date.now()) {
   if (!robber || !target || robber === target) {
@@ -309,17 +309,11 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     return { outcome: "COOLDOWN", waitMs: Math.max(MINUTE, nextFreeAt - now) };
   }
 
+  // Única defesa do alvo é o escudo; fora isso, todos podem atacar ao mesmo
+  // tempo (não há proteção por alvo).
   if ((targetAcc.shieldUntil || 0) > now) {
     writeAll(all);
     return { outcome: "SHIELDED" };
-  }
-
-  // Um mesmo alvo não pode ser roubado de novo enquanto estiver protegido
-  // (a proteção vale após QUALQUER tentativa, então os 3 roubos têm que ser
-  // em pessoas diferentes — ou esperar a proteção do alvo acabar).
-  if ((targetAcc.safeUntil || 0) > now) {
-    writeAll(all);
-    return { outcome: "GRACE", waitMs: targetAcc.safeUntil - now };
   }
 
   if ((targetAcc.gold || 0) < ROB_MIN_TARGET) {
@@ -327,11 +321,9 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     return { outcome: "TOO_POOR", min: ROB_MIN_TARGET };
   }
 
-  // A partir daqui é uma tentativa de verdade: gasta um roubo da janela e
-  // protege o alvo (deu certo ou não).
+  // A partir daqui é uma tentativa de verdade: gasta um roubo da janela.
   recentRobs.push(now);
   robberAcc.robLog = recentRobs;
-  targetAcc.safeUntil = now + ROB_GRACE;
   const robsLeft = ROB_MAX_PER_WINDOW - recentRobs.length;
   const success = Math.random() < ROB_SUCCESS_CHANCE;
 

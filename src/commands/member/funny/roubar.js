@@ -69,11 +69,6 @@ export default {
           [target],
         );
 
-      case "GRACE":
-        throw new WarningError(
-          `🕊️ @${onlyNumbers(target)} acabou de sofrer um assalto e está protegido. Roube outra pessoa ou tente de novo em ${formatDuration(result.waitMs)}.`,
-        );
-
       case "TOO_POOR":
         throw new WarningError(
           `🪹 @${onlyNumbers(target)} tá duro (menos de ${fmt(ROB_MIN_TARGET)} gold). Não vale o esforço!`,

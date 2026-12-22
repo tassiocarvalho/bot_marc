@@ -111,7 +111,7 @@ describe("gold: roubo", () => {
     assert.equal(robPlayer(G, B, A, T).outcome, "SHIELDED");
   });
 
-  it("sucesso transfere gold (até o teto) e protege o alvo", () => {
+  it("sucesso transfere gold (até o teto); alvo NÃO fica protegido (todos atacam)", () => {
     const real = Math.random;
     Math.random = () => 0;
     try {
@@ -124,9 +124,8 @@ describe("gold: roubo", () => {
       assert.equal(getGold(G, A), result.stolen);
       assert.equal(result.robsLeft, 2, "gastou 1 dos 3 roubos");
 
-      // Mesmo alvo fica protegido (pra qualquer ladrão, deu certo ou não).
-      assert.equal(robPlayer(G, A, B, T).outcome, "GRACE");
-      assert.equal(robPlayer(G, "333@lid", B, T).outcome, "GRACE");
+      // Sem proteção por alvo: outro ladrão rouba o mesmo alvo no mesmo instante.
+      assert.equal(robPlayer(G, "333@lid", B, T).outcome, "SUCCESS");
     } finally {
       Math.random = real;
     }
@@ -151,7 +150,7 @@ describe("gold: roubo", () => {
     }
   });
 
-  it("a falha também gasta um roubo e protege o alvo", () => {
+  it("a falha gasta um roubo, mas não protege o alvo", () => {
     const real = Math.random;
     Math.random = () => 0.99; // falha
     try {
@@ -160,10 +159,19 @@ describe("gold: roubo", () => {
       const result = robPlayer(G, A, B, T);
       assert.equal(result.outcome, "FAIL");
       assert.equal(result.robsLeft, 2, "falha gasta 1 dos 3");
-      assert.equal(robPlayer(G, "333@lid", B, T).outcome, "GRACE");
+      // Outro ladrão ainda pode atacar o mesmo alvo.
+      assert.notEqual(robPlayer(G, "333@lid", B, T).outcome, "SHIELDED");
+      assert.ok(["SUCCESS", "FAIL"].includes(robPlayer(G, "444@lid", B, T).outcome));
     } finally {
       Math.random = real;
     }
+  });
+
+  it("o escudo continua sendo a única defesa", () => {
+    addGold(G, A, SHIELD_COST + 100);
+    buyShield(G, A, T);
+    addGold(G, B, 1000);
+    assert.equal(robPlayer(G, B, A, T).outcome, "SHIELDED");
   });
 
   it("falha paga multa ao alvo", () => {
