@@ -130,12 +130,14 @@ export function menuMessage(groupJid) {
 ▢
 ▢ • ${prefix}gold 🪙 (seu saldo)
 ▢ • ${prefix}diario 🎁 (presente do dia)
+▢ • ${prefix}cassino 🎰 (tente o 7️⃣7️⃣7️⃣)
 ▢ • ${prefix}peixe 🎣 (pesca e ganha gold)
 ▢ • ${prefix}pet 🐾 (cuida e ganha gold)
 ▢ • ${prefix}roubar 🦹 (rouba gold de alguém)
 ▢ • ${prefix}doar 🎁 (doa gold pra alguém)
 ▢ • ${prefix}escudo 🛡️ (imune a roubo)
 ▢ • ${prefix}rankgold 🪙 (mais ricos)
+▢ • ${prefix}rankcassino 🎰 (sorte no 777)
 ▢ • ${prefix}rankpesca 🎣 (maiores pescadores)
 ▢
 ╰━━─「💰」─━━

@@ -25,6 +25,7 @@ Acumule gold e vire o mais rico do grupo!
 
 💰 *${prefix}gold* — seu saldo e escudo
 🎁 *${prefix}diario* — presente do dia (1x por dia)
+🎰 *${prefix}cassino* — caça-níquel 777 (pote do grupo)
 🛡️ *${prefix}escudo* — fica imune a roubo (${fmt(SHIELD_COST)} gold / ${SHIELD_HOURS}h)
 🦹 *${prefix}roubar @fulano* — tenta roubar o gold de alguém
 🎁 *${prefix}doar @fulano 50* — doa gold (precisa ter acima de 100)

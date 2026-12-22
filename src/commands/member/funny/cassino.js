@@ -1,0 +1,117 @@
+/**
+ * /cassino — caça-níquel 777 com pote acumulado do grupo.
+ *
+ * @author bot_marc
+ */
+import { PREFIX } from "../../../config.js";
+import { WarningError } from "../../../errors/index.js";
+import {
+  CASINO_FEE,
+  CASINO_MIN_BALANCE,
+  CASINO_SEED,
+  CASINO_SPINS_PER_WINDOW,
+  getPool,
+  spin,
+  spinsLeft,
+} from "../../../services/casino.js";
+import { formatDuration } from "../../../services/gold.js";
+import { onlyNumbers } from "../../../utils/index.js";
+import { getSenderPlayerId } from "../../../utils/playerId.js";
+
+const fmt = (value) => value.toLocaleString("pt-BR");
+
+export default {
+  name: "cassino",
+  description: `Caça-níquel 777: gire por ${CASINO_FEE} gold e tente levar o pote!`,
+  commands: ["cassino", "casino", "slot", "777", "cacaniquel"],
+  usage: `${PREFIX}cassino`,
+  /**
+   * @param {CommandHandleProps} props
+   */
+  handle: async ({ args, isGroup, prefix, remoteJid, sendReply, socket, webMessage }) => {
+    if (!isGroup) {
+      throw new WarningError("O cassino só funciona em grupos!");
+    }
+
+    const player = await getSenderPlayerId(socket, webMessage);
+    if (!player) return;
+
+    const sub = (args[0] || "").toLowerCase();
+
+    // Mostrar o pote e quantos giros ainda restam.
+    if (["pote", "pool", "status", "info"].includes(sub)) {
+      return sendReply(
+        `🎰 *CASSINO 777* 🎰
+
+💰 Pote atual: *${fmt(getPool(remoteJid))} gold*
+🎟️ Seus giros nesta hora: *${spinsLeft(remoteJid, player)}/${CASINO_SPINS_PER_WINDOW}*
+💵 Taxa por giro: *${fmt(CASINO_FEE)} gold* (precisa ter acima de ${fmt(CASINO_MIN_BALANCE)})
+
+*Prêmios:*
+7️⃣7️⃣7️⃣ → pote inteiro 🤑
+💲💲💲 → 50% do pote
+😁😁😁 → 20% do pote
+(o pote nunca cai abaixo de ${fmt(CASINO_SEED)})
+
+Gire com *${prefix}cassino*! 🍀`,
+      );
+    }
+
+    const result = spin(remoteJid, player);
+
+    if (result.outcome === "LIMIT") {
+      throw new WarningError(
+        `🎰 Chega por agora! Você já usou seus ${CASINO_SPINS_PER_WINDOW} giros. Volte em ${formatDuration(result.waitMs)}.`,
+      );
+    }
+
+    if (result.outcome === "MIN_BALANCE") {
+      throw new WarningError(
+        `🎰 Pra jogar no cassino você precisa ter *acima de ${fmt(result.min)} gold*. Você tem *${fmt(result.have)}*.\nJunte mais com *${prefix}diario*, *${prefix}peixe* e *${prefix}pet*.`,
+      );
+    }
+
+    if (result.outcome === "NO_GOLD") {
+      throw new WarningError(
+        `🎰 Cada giro custa *${fmt(result.need)} gold* e você só tem *${fmt(result.have)}*.\nJunte mais com *${prefix}diario*, *${prefix}peixe* e *${prefix}pet*.`,
+      );
+    }
+
+    const reels = result.reels.join(" | ");
+
+    if (result.outcome === "WIN") {
+      const headline = {
+        JACKPOT: `🎉🎉 *JACKPOT!!!* 🎉🎉\n@${onlyNumbers(player)} tirou *7️⃣7️⃣7️⃣* e levou o pote INTEIRO de *${fmt(result.prize)} gold*! 🤑💰`,
+        PRIZE50: `💰 *PRÊMIO!* 💲💲💲\n@${onlyNumbers(player)} abocanhou *50% do pote* = *${fmt(result.prize)} gold*! 🥳`,
+        PRIZE20: `😁 *GANHOU!* 😁😁😁\n@${onlyNumbers(player)} faturou *20% do pote* = *${fmt(result.prize)} gold*! 🎉`,
+      }[result.tier];
+
+      return sendReply(
+        `🎰 ┃ ${reels} ┃ 🎰
+
+${headline}
+
+💰 Pote agora: *${fmt(result.pool)} gold*
+🎟️ Giros restantes: *${result.spinsLeft}/${CASINO_SPINS_PER_WINDOW}* · Seu saldo: *${fmt(result.total)}*`,
+        [player],
+      );
+    }
+
+    // Derrota (inclui o "quase" com um par).
+    const counts = {};
+    for (const symbol of result.reels) counts[symbol] = (counts[symbol] || 0) + 1;
+    const hasPair = Object.values(counts).some((n) => n === 2);
+    const flavor = hasPair
+      ? "😩 *QUASE!* Faltou um pro trio!"
+      : "😬 Não foi dessa vez...";
+
+    return sendReply(
+      `🎰 ┃ ${reels} ┃ 🎰
+
+${flavor}
+💰 Pote acumulado: *${fmt(result.pool)} gold*
+🎟️ Giros restantes: *${result.spinsLeft}/${CASINO_SPINS_PER_WINDOW}* · Saldo: *${fmt(result.total)}*`,
+      [player],
+    );
+  },
+};

@@ -156,6 +156,32 @@ export function addGold(groupId, player, amount) {
 }
 
 /**
+ * Debita gold de alguém (ex.: taxa do cassino). Falha se não tiver o valor.
+ *
+ * @returns {{ok: true, total: number} | {ok: false, have: number}}
+ */
+export function spendGold(groupId, player, amount) {
+  const value = Math.floor(Number(amount));
+
+  if (!Number.isFinite(value) || value <= 0) {
+    return { ok: true, total: getGold(groupId, player) };
+  }
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+
+  if ((account.gold || 0) < value) {
+    return { ok: false, have: account.gold || 0 };
+  }
+
+  account.gold -= value;
+
+  writeAll(all);
+  return { ok: true, total: account.gold };
+}
+
+/**
  * Bônus da primeira mensagem do dia (automático). Uma vez por dia, com
  * sequência. Devolve null se já ganhou hoje (nada é gravado então).
  *

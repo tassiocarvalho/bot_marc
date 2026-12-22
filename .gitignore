@@ -33,6 +33,7 @@ database/hangman-ranking.json
 database/tic-tac-toe-ranking.json
 database/fishing-ranking.json
 database/gold.json
+database/casino.json
 
 # Capturas do navegador (Playwright MCP)
 .playwright-mcp/
