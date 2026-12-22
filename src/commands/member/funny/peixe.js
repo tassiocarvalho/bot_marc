@@ -12,9 +12,13 @@ const GIFS_DIR = path.resolve(FUNNY_DIR, "peixe");
 // Limite de pescarias por pessoa, por grupo, na última hora. Evita que alguém
 // infle o rank mandando /peixe sem parar. Fica em memória (zera se o bot
 // reinicia), que é suficiente para spam.
-const PLAYS_PER_HOUR = 10;
+const PLAYS_PER_HOUR = 5;
 const WINDOW_IN_MILLISECONDS = 60 * 60 * 1000;
 const playLog = new Map();
+
+// Gold mínimo para poder jogar a vara. Mantém a pesca como atividade da
+// economia (quem está quebrado precisa se recuperar de outro jeito).
+const MIN_GOLD_TO_FISH = 30;
 
 /**
  * Deixa pescar? Guarda os horários das últimas jogadas e descarta as que já
@@ -241,8 +245,16 @@ export default {
     // ID canônico (mesmo usado no pet e no gold), com queda para o userLid.
     const player = (await getSenderPlayerId(socket, webMessage)) || userLid;
 
-    // O limite vale só em grupo (onde existe rank); no pv é livre.
+    // O limite e o custo valem só em grupo (onde existe economia/rank); no pv
+    // é livre.
     if (isGroup) {
+      // Precisa de um saldo mínimo para participar da pesca.
+      if (getGold(remoteJid, player) < MIN_GOLD_TO_FISH) {
+        throw new WarningError(
+          `🎣 Pescar exige pelo menos *${MIN_GOLD_TO_FISH} gold*. Junte uma grana e volte pra molhar a linha.`,
+        );
+      }
+
       const { allowed, minutesLeft } = registerPlay(`${remoteJid}:${player}`);
 
       if (!allowed) {
