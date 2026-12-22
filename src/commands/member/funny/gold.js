@@ -27,6 +27,7 @@ Acumule gold e vire o mais rico do grupo!
 🎁 *${prefix}diario* — presente do dia (1x por dia)
 🛡️ *${prefix}escudo* — fica imune a roubo (${fmt(SHIELD_COST)} gold / ${SHIELD_HOURS}h)
 🦹 *${prefix}roubar @fulano* — tenta roubar o gold de alguém
+🎁 *${prefix}doar @fulano 50* — doa gold (precisa ter acima de 100)
 🏆 *${prefix}rankgold* — top 10 mais ricos
 
 *Como ganhar gold:*

@@ -133,6 +133,7 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}peixe 🎣 (pesca e ganha gold)
 ▢ • ${prefix}pet 🐾 (cuida e ganha gold)
 ▢ • ${prefix}roubar 🦹 (rouba gold de alguém)
+▢ • ${prefix}doar 🎁 (doa gold pra alguém)
 ▢ • ${prefix}escudo 🛡️ (imune a roubo)
 ▢ • ${prefix}rankgold 🪙 (mais ricos)
 ▢ • ${prefix}rankpesca 🎣 (maiores pescadores)

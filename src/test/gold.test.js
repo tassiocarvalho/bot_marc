@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   DAILY_BASE,
   DAILY_STREAK_STEP,
+  DONATE_MIN_BALANCE,
   GIFT_JACKPOT_MULT,
   GIFT_MIN,
   ROB_CAP,
@@ -15,6 +16,7 @@ import {
   buyShield,
   claimDailyGift,
   claimMessageDaily,
+  donateGold,
   getGold,
   getRanking,
   hasShield,
@@ -147,6 +149,30 @@ describe("gold: roubo", () => {
     addGold(G, A, 500);
     addGold(G, B, 5);
     assert.equal(robPlayer(G, A, B, T).outcome, "TOO_POOR");
+  });
+});
+
+describe("gold: doação", () => {
+  it("só doa quem tem acima do mínimo", () => {
+    addGold(G, A, DONATE_MIN_BALANCE); // exatamente no limite: não pode
+    assert.equal(donateGold(G, A, B, 10).outcome, "TOO_LOW");
+  });
+
+  it("transfere o gold e é zero-soma", () => {
+    addGold(G, A, 300);
+    addGold(G, B, 50);
+    const result = donateGold(G, A, B, 120);
+    assert.equal(result.outcome, "OK");
+    assert.equal(getGold(G, A), 180);
+    assert.equal(getGold(G, B), 170);
+  });
+
+  it("não doa mais do que tem, nem pra si mesmo, nem valor inválido", () => {
+    addGold(G, A, 300);
+    assert.equal(donateGold(G, A, B, 99999).outcome, "NO_GOLD");
+    assert.equal(donateGold(G, A, A, 10).outcome, "SELF");
+    assert.equal(donateGold(G, A, B, 0).outcome, "BAD_AMOUNT");
+    assert.equal(donateGold(G, A, B, -5).outcome, "BAD_AMOUNT");
   });
 });
 

@@ -41,6 +41,9 @@ export const SHIELD_COST = 200;
 export const SHIELD_HOURS = 12;
 export const SHIELD_MAX_HOURS = 24; // teto ao renovar
 
+// Doação (/doar): só pode doar quem tem ACIMA deste saldo.
+export const DONATE_MIN_BALANCE = 100;
+
 // Roubo (/roubar).
 export const ROB_COOLDOWN = 2 * HOUR; // quanto o ladrão espera entre roubos
 export const ROB_SUCCESS_CHANCE = 0.6;
@@ -323,6 +326,53 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     fine,
     robberTotal: robberAcc.gold,
     targetTotal: targetAcc.gold,
+  };
+}
+
+/**
+ * Doa gold de um jogador para outro. Zero-soma (não cria gold). Só pode doar
+ * quem tem acima de DONATE_MIN_BALANCE.
+ *
+ * @returns {object} { outcome: "OK"|"SELF"|"BAD_AMOUNT"|"TOO_LOW"|"NO_GOLD", ... }
+ */
+export function donateGold(groupId, from, to, amount) {
+  if (!from || !to || from === to) {
+    return { outcome: "SELF" };
+  }
+
+  const value = Math.floor(Number(amount));
+
+  if (!Number.isFinite(value) || value <= 0) {
+    return { outcome: "BAD_AMOUNT" };
+  }
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const fromAcc = getAccountFrom(all[groupId], from);
+
+  if ((fromAcc.gold || 0) <= DONATE_MIN_BALANCE) {
+    return {
+      outcome: "TOO_LOW",
+      min: DONATE_MIN_BALANCE,
+      have: fromAcc.gold || 0,
+    };
+  }
+
+  if (value > (fromAcc.gold || 0)) {
+    return { outcome: "NO_GOLD", have: fromAcc.gold || 0 };
+  }
+
+  const toAcc = getAccountFrom(all[groupId], to);
+
+  fromAcc.gold -= value;
+  toAcc.gold = Math.max(0, (toAcc.gold || 0) + value);
+
+  writeAll(all);
+  return {
+    outcome: "OK",
+    amount: value,
+    fromTotal: fromAcc.gold,
+    toTotal: toAcc.gold,
   };
 }
 
