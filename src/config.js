@@ -148,6 +148,11 @@ export const ALLOWED_PRIVATE_NUMBERS = (
 // Qualquer formato serve (com ou sem +55, com ou sem o nono dígito).
 export const GENERAL_ADMIN_NUMBERS = ["5575983258635", "5575991718010"];
 
+// Quem pode usar o /sistemagold no PV (dar/tirar gold de qualquer um, em
+// qualquer grupo). Mais restrito que os admins gerais: só estes números.
+// Qualquer formato serve (com ou sem +55, com ou sem o nono dígito).
+export const GOLD_ADMIN_NUMBERS = ["5575983258635"];
+
 // Configuração para modo de desenvolvimento
 // mude o valor para ( true ) sem os parênteses
 // caso queira ver os logs de mensagens recebidas

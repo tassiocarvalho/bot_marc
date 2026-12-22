@@ -9,7 +9,12 @@
  * @author bot_marc
  */
 import path from "node:path";
-import { ASSETS_DIR, GENERAL_ADMIN_NUMBERS, PREFIX } from "../config.js";
+import {
+  ASSETS_DIR,
+  GENERAL_ADMIN_NUMBERS,
+  GOLD_ADMIN_NUMBERS,
+  PREFIX,
+} from "../config.js";
 import { getRandomNumber, numberVariants, onlyNumbers } from "./index.js";
 
 export const FUNNY_DIR = path.resolve(ASSETS_DIR, "images", "funny");
@@ -80,6 +85,14 @@ export function isVipTarget(socket, jids) {
  */
 export function isGeneralAdmin(socket, jids) {
   return matchesNumbers(socket, jids, GENERAL_ADMIN_NUMBERS);
+}
+
+/**
+ * Admin do /sistemagold (GOLD_ADMIN_NUMBERS): dá/tira gold de qualquer um em
+ * qualquer grupo, só pelo PV. Mais restrito que os admins gerais.
+ */
+export function isGoldAdmin(socket, jids) {
+  return matchesNumbers(socket, jids, GOLD_ADMIN_NUMBERS);
 }
 
 async function matchesNumbers(socket, jids, numbers) {
