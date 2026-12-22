@@ -252,8 +252,9 @@ export default {
       }
     }
 
-    // Reage na mensagem do pescador (uma reação só com os dois emojis).
-    await sendReact("🎣🐟");
+    // Reage na mensagem do pescador. O WhatsApp só aceita 1 emoji por reação,
+    // e o 🎣 já é uma vara com o peixe fisgado.
+    await sendReact("🎣");
 
     const result = drawCatch();
     const mention = `@${onlyNumbers(userLid)}`;
