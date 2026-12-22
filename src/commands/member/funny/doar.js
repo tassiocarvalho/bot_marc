@@ -20,7 +20,7 @@ export default {
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({ args, isGroup, prefix, remoteJid, sendReply, socket, webMessage }) => {
+  handle: async ({ fullArgs, isGroup, prefix, remoteJid, sendReply, socket, webMessage }) => {
     if (!isGroup) {
       throw new WarningError("A doação de gold só funciona em grupos!");
     }
@@ -28,7 +28,10 @@ export default {
     const from = await getSenderPlayerId(socket, webMessage);
     if (!from) return;
 
-    const target = await getTargetPlayerId(socket, webMessage, args[0]);
+    // O args padrão só separa por / | \, então separo por espaço aqui pra achar
+    // a menção e a quantia (ex.: "@fulano 50").
+    const words = (fullArgs || "").trim().split(/\s+/).filter(Boolean);
+    const target = await getTargetPlayerId(socket, webMessage, words[0]);
 
     if (!target) {
       throw new WarningError(
@@ -37,7 +40,7 @@ export default {
     }
 
     // A quantia é o primeiro número puro entre os argumentos.
-    const amountArg = args.find((word) => /^\d+$/.test(word));
+    const amountArg = words.find((word) => /^\d+$/.test(word));
 
     if (!amountArg) {
       throw new WarningError(
