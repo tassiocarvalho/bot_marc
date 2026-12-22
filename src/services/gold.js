@@ -47,12 +47,13 @@ export const DONATE_MIN_BALANCE = 100;
 // Roubo (/roubar).
 export const ROB_COOLDOWN = 2 * HOUR; // janela do ladrão (vale ROB_MAX_PER_WINDOW roubos)
 export const ROB_MAX_PER_WINDOW = 3; // quantos roubos o ladrão pode dar na janela
-export const ROB_SUCCESS_CHANCE = 0.6;
-export const ROB_MIN_PERCENT = 0.1;
-export const ROB_MAX_PERCENT = 0.25;
-export const ROB_CAP = 300; // teto do que dá pra levar de uma vez
+export const ROB_SUCCESS_CHANCE = 0.7; // chance de dar certo
+export const ROB_MIN_PERCENT = 0.12;
+export const ROB_MAX_PERCENT = 0.3;
+export const ROB_CAP = 500; // teto do que dá pra levar de uma vez
 export const ROB_MIN_TARGET = 30; // só vale roubar quem tem pelo menos isso
-export const ROB_FINE = 40; // multa paga ao alvo quando o roubo falha
+export const ROB_FINE_MIN = 40; // multa paga ao alvo quando o roubo falha (aleatória)
+export const ROB_FINE_MAX = 80;
 export const ROB_GRACE = 30 * MINUTE; // alvo recém-roubado fica um tempo protegido
 
 // ─────────────────────────── PERSISTÊNCIA ──────────────────────────────
@@ -355,8 +356,10 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
     };
   }
 
-  // Falhou: paga multa ao alvo (no máximo o que o ladrão tem).
-  const fine = Math.min(ROB_FINE, robberAcc.gold || 0);
+  // Falhou: paga multa aleatória ao alvo (no máximo o que o ladrão tem).
+  const fineRoll =
+    ROB_FINE_MIN + Math.floor(Math.random() * (ROB_FINE_MAX - ROB_FINE_MIN + 1));
+  const fine = Math.min(fineRoll, robberAcc.gold || 0);
   robberAcc.gold = Math.max(0, (robberAcc.gold || 0) - fine);
   targetAcc.gold = Math.max(0, (targetAcc.gold || 0) + fine);
 

@@ -10,7 +10,8 @@ import {
   GIFT_JACKPOT_MULT,
   GIFT_MIN,
   ROB_CAP,
-  ROB_FINE,
+  ROB_FINE_MAX,
+  ROB_FINE_MIN,
   SHIELD_COST,
   addGold,
   buyShield,
@@ -173,8 +174,9 @@ describe("gold: roubo", () => {
       addGold(G, B, 200);
       const result = robPlayer(G, A, B, T);
       assert.equal(result.outcome, "FAIL");
-      assert.equal(getGold(G, A), 200 - ROB_FINE);
-      assert.equal(getGold(G, B), 200 + ROB_FINE);
+      assert.ok(result.fine >= ROB_FINE_MIN && result.fine <= ROB_FINE_MAX);
+      assert.equal(getGold(G, A), 200 - result.fine);
+      assert.equal(getGold(G, B), 200 + result.fine);
     } finally {
       Math.random = real;
     }
