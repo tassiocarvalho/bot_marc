@@ -4,8 +4,8 @@
  * Caça-níquel de 3 rolos. Cada giro cobra uma taxa que vai pro *pote* do grupo.
  * O pote começa em 300 e acumula a cada giro. Prêmios por trio:
  *   7️⃣7️⃣7️⃣ → leva o pote inteiro (reseta pra 300)
- *   💲💲💲 → leva 50% do pote
- *   😁😁😁 → leva 20% do pote
+ *   💲💲💲 → leva 30% do pote
+ *   😁😁😁 → leva 10% do pote
  * O pote nunca cai abaixo de 300 (o "ponto 0"): depois de um prêmio parcial,
  * se baixaria de 300, fica em 300.
  *
@@ -39,8 +39,8 @@ export const CASINO_WINDOW_MS = 60 * 60 * 1000; // janela de 1 hora
 
 // Chances de cada trio (o resto é derrota). Ganha algo ~1 em 5 giros.
 export const CASINO_JACKPOT_CHANCE = 0.02; // 7️⃣7️⃣7️⃣ → pote inteiro (1 em 50)
-export const CASINO_PRIZE50_CHANCE = 0.1; // 💲💲💲 → 50% do pote (1 em 10)
-export const CASINO_PRIZE20_CHANCE = 0.07; // 😁😁😁 → 20% do pote (~1 em 14)
+export const CASINO_PRIZE50_CHANCE = 0.1; // 💲💲💲 → 30% do pote (1 em 10)
+export const CASINO_PRIZE20_CHANCE = 0.07; // 😁😁😁 → 10% do pote (~1 em 14)
 
 const SEVEN = "7️⃣";
 const DOLLAR = "💲";
@@ -209,7 +209,7 @@ export function spin(groupId, player, now = Date.now()) {
       reels = [SEVEN, SEVEN, SEVEN];
       group.pool = CASINO_SEED;
     } else {
-      const percent = tier === "PRIZE50" ? 0.5 : 0.2;
+      const percent = tier === "PRIZE50" ? 0.3 : 0.1;
       prize = Math.floor(group.pool * percent);
       reels = tier === "PRIZE50" ? [DOLLAR, DOLLAR, DOLLAR] : [GRIN, GRIN, GRIN];
       // O pote nunca cai abaixo do piso (o "ponto 0").
