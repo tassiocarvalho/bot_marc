@@ -61,6 +61,21 @@ export const INVEST_MIN = 50; // depósito mínimo (abaixo disso o juro arredond
 export const INVEST_YIELD_CAP = 10000; // rende só sobre os primeiros 10k investidos
 export const INVEST_LOCK = 24 * HOUR; // trava de saque após qualquer transação
 
+// Daytrade (/trade): jogo estilo "crash". A pessoa aposta e escolhe a meta de
+// multiplicação (o take-profit). O mercado sobe até um ponto aleatório e
+// despenca; se chegou na meta, leva aposta × meta; se despencou antes, perde.
+// A mágica é a distribuição: P(mercado chegar em m) = (1-edge)/m. Logo o retorno
+// médio é o mesmo em qualquer meta — o que muda é só o RISCO. Meta baixa ganha
+// quase sempre (lucro pequeno); meta alta é rara (paga muito). A casa fica com
+// uma fatia pequena (TRADE_HOUSE_EDGE), que funciona como ralo anti-inflação.
+export const TRADE_MIN_BET = 10;
+export const TRADE_MAX_BET = 1000;
+export const TRADE_MIN_TARGET = 1.2; // meta mínima (x)
+export const TRADE_MAX_TARGET = 10; // meta máxima (x)
+export const TRADE_HOUSE_EDGE = 0.05; // 5% = chance de crash instantâneo (1.00x)
+export const TRADE_PER_HOUR = 10; // quantos trades por hora, por pessoa
+export const TRADE_WINDOW = HOUR;
+
 // Lança (/lanca): consumível ofensivo. Só serve contra quem tem escudo. Tem
 // alta chance de QUEBRAR o escudo, mas não garante o roubo. Quando não quebra,
 // deixa o escudo fragilizado (bem mais fácil de quebrar) por SHIELD_FRAGILE_MS.
@@ -111,6 +126,7 @@ function freshAccount() {
     extraRobs: 0,
     lancas: 0,
     invest: { principal: 0, lastAccrual: 0, lockedUntil: 0 },
+    tradeLog: [],
   };
 }
 
@@ -886,6 +902,108 @@ export function donateGold(groupId, from, to, amount) {
     amount: value,
     fromTotal: fromAcc.gold,
     toTotal: toAcc.gold,
+  };
+}
+
+// ─────────────────────────── DAYTRADE ──────────────────────────────────
+/**
+ * Sorteia onde o "mercado" despenca (o crash). Distribuição de jogo crash:
+ * P(crash >= m) = (1 - edge)/m. Com chance = edge, crash instantâneo (1.00x).
+ * Senão, crash = 1/(1-u) com u uniforme — cauda longa, metas altas são raras.
+ */
+function rollCrashPoint(rnd = Math.random) {
+  if (rnd() < TRADE_HOUSE_EDGE) return 1.0;
+
+  const w = 1 - rnd(); // (0, 1]
+  const raw = w > 0 ? 1 / w : 1000;
+
+  // 2 casas decimais, teto de 1000x só pra não estourar a exibição.
+  return Math.max(1.0, Math.min(1000, Math.floor(raw * 100) / 100));
+}
+
+/** Normaliza a meta digitada: aceita "3", "3x", "2.5", "2,5". */
+export function parseTradeTarget(raw) {
+  const cleaned = String(raw ?? "")
+    .toLowerCase()
+    .replace(",", ".")
+    .replace(/x/g, "")
+    .trim();
+
+  const value = Number.parseFloat(cleaned);
+  if (!Number.isFinite(value)) return null;
+
+  return Math.round(value * 100) / 100; // 2 casas
+}
+
+/**
+ * Joga o daytrade: aposta `bet` mirando `target`x. Se o mercado chegar na meta,
+ * leva bet × target; se despencar antes, perde a aposta. Limite por hora.
+ *
+ * @returns {object} { outcome: "WIN"|"LOSS"|"BAD_BET"|"TOO_LOW"|"TOO_HIGH"|"BAD_TARGET"|"NOT_IN"|"NO_GOLD"|"COOLDOWN", ... }
+ */
+export function playTrade(groupId, player, bet, target, now = Date.now()) {
+  const stake = Math.floor(Number(bet));
+  const goal = parseTradeTarget(target);
+
+  if (!Number.isFinite(stake) || stake <= 0) {
+    return { outcome: "BAD_BET" };
+  }
+
+  if (goal === null || goal < TRADE_MIN_TARGET || goal > TRADE_MAX_TARGET) {
+    return { outcome: "BAD_TARGET", min: TRADE_MIN_TARGET, max: TRADE_MAX_TARGET };
+  }
+
+  if (stake < TRADE_MIN_BET) return { outcome: "TOO_LOW", min: TRADE_MIN_BET };
+  if (stake > TRADE_MAX_BET) return { outcome: "TOO_HIGH", max: TRADE_MAX_BET };
+
+  const all = readAll();
+  all[groupId] ??= {};
+  const account = getAccountFrom(all[groupId], player);
+
+  if (!enrolled(account)) {
+    return { outcome: "NOT_IN" };
+  }
+
+  account.tradeLog = (account.tradeLog || []).filter(
+    (time) => now - time < TRADE_WINDOW,
+  );
+
+  if (account.tradeLog.length >= TRADE_PER_HOUR) {
+    const nextAt = account.tradeLog[0] + TRADE_WINDOW;
+    writeAll(all);
+    return { outcome: "COOLDOWN", waitMs: Math.max(MINUTE, nextAt - now) };
+  }
+
+  if ((account.gold || 0) < stake) {
+    return { outcome: "NO_GOLD", have: account.gold || 0, need: stake };
+  }
+
+  // Cobra a aposta e registra o trade.
+  account.gold -= stake;
+  account.tradeLog.push(now);
+
+  const crash = rollCrashPoint();
+  const won = crash >= goal;
+
+  let payout = 0;
+  let profit = -stake;
+
+  if (won) {
+    payout = Math.floor(stake * goal);
+    account.gold = Math.max(0, (account.gold || 0) + payout);
+    profit = payout - stake;
+  }
+
+  writeAll(all);
+  return {
+    outcome: won ? "WIN" : "LOSS",
+    bet: stake,
+    target: goal,
+    crash,
+    payout,
+    profit,
+    total: account.gold,
+    tradesLeft: TRADE_PER_HOUR - account.tradeLog.length,
   };
 }
 

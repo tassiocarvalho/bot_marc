@@ -19,6 +19,9 @@ import {
   ROB_FINE_MAX,
   ROB_FINE_MIN,
   SHIELD_COST,
+  TRADE_MAX_TARGET,
+  TRADE_MIN_BET,
+  TRADE_PER_HOUR,
   addGold,
   buyDivineShield,
   buyExtraRob,
@@ -36,6 +39,8 @@ import {
   investGold,
   isInEconomy,
   leaveEconomy,
+  parseTradeTarget,
+  playTrade,
   robPlayer,
   setGoldFile,
   useLanca,
@@ -588,5 +593,82 @@ describe("gold: investimento", () => {
     assert.equal(invested, 600); // banco
     assert.equal(getGold(G, A), 0);
     assert.equal(getInvestment(G, A).principal, 0);
+  });
+});
+
+describe("gold: daytrade (crash)", () => {
+  it("parseTradeTarget aceita 3, 3x, 2,5", () => {
+    assert.equal(parseTradeTarget("3"), 3);
+    assert.equal(parseTradeTarget("3x"), 3);
+    assert.equal(parseTradeTarget("2,5"), 2.5);
+    assert.equal(parseTradeTarget("abc"), null);
+  });
+
+  it("vitória: mercado chega na meta e paga aposta × meta", () => {
+    addGold(G, A, 1000);
+    const orig = Math.random;
+    Math.random = () => 0.5; // não é crash instantâneo; crash = 1/(1-0.5) = 2.00
+    try {
+      const r = playTrade(G, A, 100, 2, T);
+      assert.equal(r.outcome, "WIN");
+      assert.equal(r.crash, 2);
+      assert.equal(r.payout, 200);
+      assert.equal(r.profit, 100);
+      assert.equal(r.total, 1100); // 1000 - 100 + 200
+    } finally {
+      Math.random = orig;
+    }
+  });
+
+  it("derrota: mercado despenca antes da meta", () => {
+    addGold(G, A, 1000);
+    const orig = Math.random;
+    Math.random = () => 0.5; // crash = 2.00
+    try {
+      const r = playTrade(G, A, 100, 3, T); // mira 3x, só chegou em 2x
+      assert.equal(r.outcome, "LOSS");
+      assert.equal(r.profit, -100);
+      assert.equal(r.total, 900);
+    } finally {
+      Math.random = orig;
+    }
+  });
+
+  it("crash instantâneo (1.00x) faz perder", () => {
+    addGold(G, A, 1000);
+    const orig = Math.random;
+    Math.random = () => 0.01; // < edge (0.05) => crash instantâneo
+    try {
+      const r = playTrade(G, A, 100, 2, T);
+      assert.equal(r.outcome, "LOSS");
+      assert.equal(r.crash, 1);
+      assert.equal(r.total, 900);
+    } finally {
+      Math.random = orig;
+    }
+  });
+
+  it("limita a TRADE_PER_HOUR por hora", () => {
+    addGold(G, A, 100000);
+    const orig = Math.random;
+    Math.random = () => 0.5;
+    try {
+      for (let i = 0; i < TRADE_PER_HOUR; i++) {
+        assert.equal(playTrade(G, A, 100, 1.5, T).outcome, "WIN");
+      }
+      assert.equal(playTrade(G, A, 100, 1.5, T).outcome, "COOLDOWN");
+    } finally {
+      Math.random = orig;
+    }
+  });
+
+  it("recusa aposta sem gold, meta fora do limite e quem não participa", () => {
+    // não participa
+    assert.equal(playTrade(G, "999@lid", 100, 2, T).outcome, "NOT_IN");
+
+    addGold(G, A, 50);
+    assert.equal(playTrade(G, A, 100, 2, T).outcome, "NO_GOLD"); // tem 50, quis 100
+    assert.equal(playTrade(G, A, TRADE_MIN_BET, TRADE_MAX_TARGET + 1, T).outcome, "BAD_TARGET");
+    assert.equal(playTrade(G, A, TRADE_MIN_BET, 1, T).outcome, "BAD_TARGET"); // abaixo do mínimo
   });
 });
