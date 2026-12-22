@@ -1,7 +1,7 @@
 import path from "node:path";
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
-import { addGold } from "../../../services/gold.js";
+import { addGold, getGold } from "../../../services/gold.js";
 import { addFishingCatch } from "../../../utils/database.js";
 import { FUNNY_DIR } from "../../../utils/funnyMeter.js";
 import { onlyNumbers } from "../../../utils/index.js";
@@ -51,7 +51,7 @@ function registerPlay(key) {
  */
 const CATCHES = [
   {
-    chance: 28,
+    chance: 22,
     gif: "lixo.mp4",
     title: "🗑️ *LIXO* 🗑️",
     gold: [1, 3],
@@ -105,7 +105,27 @@ const CATCHES = [
     ],
   },
   {
-    chance: 10,
+    chance: 8,
+    bad: true,
+    gif: "lixo.mp4",
+    title: "☠️ *AZAR* ☠️",
+    gold: [-14, -1],
+    items: [
+      { name: "um pneu careca cheio de larva de mosquito" },
+      { name: "uma geladeira velha que caiu no rio (e a conta de luz junto)" },
+      { name: "um celular molhado que ainda tá te devendo PIX" },
+      { name: "um sofá encharcado com um gato bravo em cima" },
+      { name: "um carrinho de supermercado enferrujado" },
+      { name: "uma sacola de lixo que vazou na sua mão 🤢" },
+    ],
+    phrases: [
+      "Que nojo. Isso aí não vale nada e ainda te custou gold 🤮",
+      "Pescou puro prejuízo. O rio te cobrou a limpeza 💸",
+      "Azar puro: veio lixo tóxico e levou um naco do seu gold junto ☠️",
+    ],
+  },
+  {
+    chance: 8,
     gif: "tapa.mp4",
     title: "👋 *FRACASSO* 👋",
     gold: [0, 0],
@@ -237,7 +257,14 @@ export default {
     let body;
     let caught = null;
 
-    if (result.items) {
+    if (result.bad) {
+      // Azar: veio lixo ruim. Não conta como peixe (não entra no peso do
+      // rank) e ainda tira um pouco de gold logo abaixo.
+      const item = pick(result.items);
+
+      caught = { kg: 0, name: null };
+      body = `${mention} jogou a vara e puxou *${item.name}*...\n\n${pick(result.phrases)}`;
+    } else if (result.items) {
       const item = pick(result.items);
       const kg = item.kg ? rollWeight(item.kg) : null;
       const weight = kg !== null ? formatWeight(kg) : "peso incalculável";
@@ -256,13 +283,23 @@ export default {
       addFishingCatch(remoteJid, player, caught);
 
       const [min, max] = result.gold || [0, 0];
-      if (max > 0) {
-        goldEarned = min + Math.floor(Math.random() * (max - min + 1));
-        addGold(remoteJid, player, goldEarned);
+      if (min !== 0 || max !== 0) {
+        const delta = min + Math.floor(Math.random() * (max - min + 1));
+        if (delta !== 0) {
+          // addGold trava em zero, então a perda real nunca deixa negativo.
+          const before = getGold(remoteJid, player);
+          const after = addGold(remoteJid, player, delta);
+          goldEarned = after - before;
+        }
       }
     }
 
-    const goldLine = goldEarned > 0 ? `\n🪙 +${goldEarned} gold` : "";
+    const goldLine =
+      goldEarned > 0
+        ? `\n🪙 +${goldEarned} gold`
+        : goldEarned < 0
+          ? `\n🪙 ${goldEarned} gold`
+          : "";
 
     await sendGifFromFile(
       path.resolve(GIFS_DIR, result.gif),
