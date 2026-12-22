@@ -104,11 +104,37 @@ describe("gold: roubo", () => {
     assert.equal(robPlayer(G, A, A, T).outcome, "SELF");
   });
 
-  it("escudo do alvo bloqueia o roubo", () => {
-    addGold(G, A, 1000);
-    buyShield(G, A, T);
-    addGold(G, B, 1000);
-    assert.equal(robPlayer(G, B, A, T).outcome, "SHIELDED");
+  it("escudo do alvo bloqueia o roubo (quando não quebra)", () => {
+    const real = Math.random;
+    Math.random = () => 0.9; // >= SHIELD_BREAK_CHANCE: escudo aguenta
+    try {
+      addGold(G, A, 1000);
+      buyShield(G, A, T);
+      addGold(G, B, 1000);
+      assert.equal(robPlayer(G, B, A, T).outcome, "SHIELDED");
+    } finally {
+      Math.random = real;
+    }
+  });
+
+  it("o escudo pode quebrar: absorve o ataque, some e gasta um roubo", () => {
+    const real = Math.random;
+    Math.random = () => 0; // < SHIELD_BREAK_CHANCE: estilhaça
+    try {
+      addGold(G, A, 1000);
+      buyShield(G, A, T);
+      addGold(G, B, 1000);
+
+      const broke = robPlayer(G, B, A, T);
+      assert.equal(broke.outcome, "SHIELD_BROKEN");
+      assert.equal(broke.robsLeft, 2, "quebrar gasta 1 dos 3 roubos");
+      assert.equal(hasShield(G, A, T), false, "escudo some após quebrar");
+
+      // Com o escudo destruído, o próximo ataque já passa.
+      assert.equal(robPlayer(G, "333@lid", A, T).outcome, "SUCCESS");
+    } finally {
+      Math.random = real;
+    }
   });
 
   it("sucesso transfere gold (até o teto); alvo NÃO fica protegido (todos atacam)", () => {
@@ -167,11 +193,17 @@ describe("gold: roubo", () => {
     }
   });
 
-  it("o escudo continua sendo a única defesa", () => {
-    addGold(G, A, SHIELD_COST + 100);
-    buyShield(G, A, T);
-    addGold(G, B, 1000);
-    assert.equal(robPlayer(G, B, A, T).outcome, "SHIELDED");
+  it("o escudo continua sendo a única defesa (enquanto aguenta)", () => {
+    const real = Math.random;
+    Math.random = () => 0.9; // escudo não quebra
+    try {
+      addGold(G, A, SHIELD_COST + 100);
+      buyShield(G, A, T);
+      addGold(G, B, 1000);
+      assert.equal(robPlayer(G, B, A, T).outcome, "SHIELDED");
+    } finally {
+      Math.random = real;
+    }
   });
 
   it("falha paga multa ao alvo", () => {

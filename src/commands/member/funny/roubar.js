@@ -69,6 +69,15 @@ export default {
           [target],
         );
 
+      case "SHIELD_BROKEN":
+        return sendReply(
+          `💥 *ESCUDO QUEBRADO!* 💥
+@${onlyNumbers(robber)} bateu tão forte que estilhaçou o escudo de @${onlyNumbers(target)}! 🛡️➡️💔
+O escudo absorveu o golpe e virou pó. @${onlyNumbers(target)} tá exposto agora — o próximo ataque passa! 😱
+🦹 Roubos restantes nesta janela: *${result.robsLeft}*`,
+          [robber, target],
+        );
+
       case "TOO_POOR":
         throw new WarningError(
           `🪹 @${onlyNumbers(target)} tá duro (menos de ${fmt(ROB_MIN_TARGET)} gold). Não vale o esforço!`,

@@ -36,10 +36,11 @@ export const GIFT_MAX = 120;
 export const GIFT_JACKPOT_CHANCE = 0.05;
 export const GIFT_JACKPOT_MULT = 3;
 
-// Escudo (/escudo): fica imune a roubo por um tempo.
+// Escudo (/escudo): protege contra roubo por um tempo, mas pode estilhaçar.
 export const SHIELD_COST = 200;
 export const SHIELD_HOURS = 12;
 export const SHIELD_MAX_HOURS = 24; // teto ao renovar
+export const SHIELD_BREAK_CHANCE = 0.25; // chance de cada ataque quebrar o escudo
 
 // Doação (/doar): só pode doar quem tem ACIMA deste saldo.
 export const DONATE_MIN_BALANCE = 100;
@@ -284,7 +285,7 @@ export function buyShield(groupId, player, now = Date.now()) {
 /**
  * Tenta roubar o alvo. Vários resultados, todos com limites anti-abuso.
  *
- * @returns {object} { outcome: "SUCCESS"|"FAIL"|"SHIELDED"|"COOLDOWN"|"TOO_POOR"|"SELF", ... }
+ * @returns {object} { outcome: "SUCCESS"|"FAIL"|"SHIELDED"|"SHIELD_BROKEN"|"COOLDOWN"|"TOO_POOR"|"SELF", ... }
  */
 export function robPlayer(groupId, robber, target, now = Date.now()) {
   if (!robber || !target || robber === target) {
@@ -310,8 +311,22 @@ export function robPlayer(groupId, robber, target, now = Date.now()) {
   }
 
   // Única defesa do alvo é o escudo; fora isso, todos podem atacar ao mesmo
-  // tempo (não há proteção por alvo).
+  // tempo (não há proteção por alvo). Mas o escudo não é eterno: cada ataque
+  // tem uma chance de estilhaçá-lo. Quando quebra, o escudo absorve ESTE
+  // ataque (bloqueia dessa vez) e some — o próximo roubo já passa. Quebrar
+  // gasta um roubo da janela (o ladrão de fato agiu).
   if ((targetAcc.shieldUntil || 0) > now) {
+    if (Math.random() < SHIELD_BREAK_CHANCE) {
+      recentRobs.push(now);
+      robberAcc.robLog = recentRobs;
+      targetAcc.shieldUntil = 0;
+      writeAll(all);
+      return {
+        outcome: "SHIELD_BROKEN",
+        robsLeft: ROB_MAX_PER_WINDOW - recentRobs.length,
+      };
+    }
+
     writeAll(all);
     return { outcome: "SHIELDED" };
   }

@@ -1,5 +1,6 @@
 /**
- * /escudo — compra/renova um escudo que deixa imune a roubo por um tempo.
+ * /escudo — compra/renova um escudo que protege de roubo por um tempo.
+ * Não é 100%: cada ataque tem uma chance de estilhaçar o escudo.
  *
  * @author bot_marc
  */
@@ -19,7 +20,7 @@ const fmt = (value) => value.toLocaleString("pt-BR");
 
 export default {
   name: "escudo",
-  description: `Fica imune a roubo por ${SHIELD_HOURS}h (custa ${SHIELD_COST} gold).`,
+  description: `Protege de roubo por ${SHIELD_HOURS}h (custa ${SHIELD_COST} gold; pode quebrar).`,
   commands: ["escudo", "shield", "protecao", "proteção"],
   usage: `${PREFIX}escudo`,
   /**
@@ -51,7 +52,8 @@ export default {
 
     return sendReply(
       `🛡️ *ESCUDO ATIVADO!* 🛡️
-@${onlyNumbers(player)} gastou *${fmt(result.cost)} gold* e agora está imune a roubo por *${formatDuration(result.until - Date.now())}*.
+@${onlyNumbers(player)} gastou *${fmt(result.cost)} gold* e agora está protegido de roubo por *${formatDuration(result.until - Date.now())}*.
+⚠️ Cuidado: um ataque na sorte pode estilhaçar seu escudo!
 
 💰 Saldo: *${fmt(result.total)} gold*`,
       [player],
