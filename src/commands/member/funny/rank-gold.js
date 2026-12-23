@@ -10,7 +10,25 @@ import { onlyNumbers } from "../../../utils/index.js";
 
 const TOP_SIZE = 10;
 const MEDALS = ["🥇", "🥈", "🥉"];
+const MINUTE = 60 * 1000;
 const fmt = (value) => value.toLocaleString("pt-BR");
+
+/** Tempo restante no formato "(2h)" / "(3h 20min)" / "(45min)". */
+const shieldTime = (until) => {
+  const minutes = Math.max(1, Math.ceil((until - Date.now()) / MINUTE));
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+
+  if (!hours) return `(${rest}min)`;
+  return rest ? `(${hours}h ${rest}min)` : `(${hours}h)`;
+};
+
+/** Marcador de escudo com o tempo restante ao lado. */
+const shieldTag = (entry) => {
+  if (entry.divineShielded) return ` ✨🛡️ ${shieldTime(entry.divineShieldUntil)}`;
+  if (entry.shielded) return ` 🛡️ ${shieldTime(entry.shieldUntil)}`;
+  return "";
+};
 
 export default {
   name: "rankgold",
@@ -36,7 +54,7 @@ export default {
 
     const lines = ranking.map(
       (entry, index) =>
-        `${MEDALS[index] || `*${index + 1}.*`} @${onlyNumbers(entry.player)} — 🪙 *${fmt(entry.gold)}*${entry.divineShielded ? " ✨🛡️" : entry.shielded ? " 🛡️" : ""}`,
+        `${MEDALS[index] || `*${index + 1}.*`} @${onlyNumbers(entry.player)} — 🪙 *${fmt(entry.gold)}*${shieldTag(entry)}`,
     );
 
     await sendReply(

@@ -204,6 +204,8 @@ export function getRanking(groupId) {
       gold: account.gold || 0,
       shielded: (account.shieldUntil || 0) > Date.now(),
       divineShielded: (account.divineShieldUntil || 0) > Date.now(),
+      shieldUntil: account.shieldUntil || 0,
+      divineShieldUntil: account.divineShieldUntil || 0,
     }))
     .filter((entry) => entry.gold > 0)
     .sort((a, b) => b.gold - a.gold);
