@@ -607,11 +607,11 @@ describe("gold: daytrade (crash)", () => {
   it("vitória: mercado chega na meta e paga aposta × meta", () => {
     addGold(G, A, 1000);
     const orig = Math.random;
-    Math.random = () => 0.5; // não é crash instantâneo; crash = 1/(1-0.5) = 2.00
+    Math.random = () => 0.5; // não é crash instantâneo; crash = 1.2/(1-0.5) = 2.40 (com boost)
     try {
       const r = playTrade(G, A, 100, 2, T);
       assert.equal(r.outcome, "WIN");
-      assert.equal(r.crash, 2);
+      assert.equal(r.crash, 2.4);
       assert.equal(r.payout, 200);
       assert.equal(r.profit, 100);
       assert.equal(r.total, 1100); // 1000 - 100 + 200
@@ -623,9 +623,9 @@ describe("gold: daytrade (crash)", () => {
   it("derrota: mercado despenca antes da meta", () => {
     addGold(G, A, 1000);
     const orig = Math.random;
-    Math.random = () => 0.5; // crash = 2.00
+    Math.random = () => 0.5; // crash = 2.40 (com boost)
     try {
-      const r = playTrade(G, A, 100, 3, T); // mira 3x, só chegou em 2x
+      const r = playTrade(G, A, 100, 3, T); // mira 3x, só chegou em 2.4x
       assert.equal(r.outcome, "LOSS");
       assert.equal(r.profit, -100);
       assert.equal(r.total, 900);

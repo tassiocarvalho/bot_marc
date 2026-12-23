@@ -187,12 +187,29 @@ export async function dynamicCommand(paramsHandler, startProcess) {
     return;
   }
 
+  // Reação automática em TODO comando: ⏳ ao receber e ✅ ao concluir.
+  // Se o comando reagir sozinho (sendReact/sendSuccessReact/erros), respeitamos
+  // a reação dele e não sobrescrevemos com o ✅.
+  const { rawReact, reactionState } = paramsHandler;
+
+  if (reactionState) {
+    reactionState.reacted = false;
+  }
+
+  if (rawReact) {
+    await rawReact("⏳");
+  }
+
   try {
     await command.handle({
       ...paramsHandler,
       type,
       startProcess,
     });
+
+    if (rawReact && reactionState && !reactionState.reacted) {
+      await rawReact("✅");
+    }
   } catch (error) {
     if (badMacHandler.handleError(error, `command:${command?.name}`)) {
       await sendWarningReply(

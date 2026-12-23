@@ -73,6 +73,7 @@ export const TRADE_MAX_BET = 1000;
 export const TRADE_MIN_TARGET = 1.2; // meta mínima (x)
 export const TRADE_MAX_TARGET = 10; // meta máxima (x)
 export const TRADE_HOUSE_EDGE = 0.05; // 5% = chance de crash instantâneo (1.00x)
+export const TRADE_WIN_BOOST = 1.2; // empurra o crash pra cima: +20% de chance em toda meta
 export const TRADE_PER_HOUR = 10; // quantos trades por hora, por pessoa
 export const TRADE_WINDOW = HOUR;
 
@@ -910,14 +911,15 @@ export function donateGold(groupId, from, to, amount) {
 // ─────────────────────────── DAYTRADE ──────────────────────────────────
 /**
  * Sorteia onde o "mercado" despenca (o crash). Distribuição de jogo crash:
- * P(crash >= m) = (1 - edge)/m. Com chance = edge, crash instantâneo (1.00x).
- * Senão, crash = 1/(1-u) com u uniforme — cauda longa, metas altas são raras.
+ * P(crash >= m) = (1 - edge) * BOOST / m. Com chance = edge, crash instantâneo (1.00x).
+ * Senão, crash = BOOST/(1-u) com u uniforme — cauda longa, metas altas são raras.
+ * O BOOST empurra o crash pra cima, dando +20% de chance de ganhar em toda meta.
  */
 function rollCrashPoint(rnd = Math.random) {
   if (rnd() < TRADE_HOUSE_EDGE) return 1.0;
 
   const w = 1 - rnd(); // (0, 1]
-  const raw = w > 0 ? 1 / w : 1000;
+  const raw = w > 0 ? TRADE_WIN_BOOST / w : 1000;
 
   // 2 casas decimais, teto de 1000x só pra não estourar a exibição.
   return Math.max(1.0, Math.min(1000, Math.floor(raw * 100) / 100));

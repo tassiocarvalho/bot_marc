@@ -187,13 +187,24 @@ export function loadCommonFunctions({ socket, webMessage }) {
     });
   };
 
-  const sendReact = async (emoji, msgKey = webMessage.key) => {
+  // Rastreia se o próprio comando reagiu, pra não sobrescrever a reação dele
+  // com o ✅ automático que o dynamicCommand coloca ao finalizar.
+  const reactionState = { reacted: false };
+
+  // Reage sem marcar a flag — uso interno do dynamicCommand (⏳ ao receber,
+  // ✅ ao concluir). Comandos devem usar sendReact/sendSuccessReact etc.
+  const rawReact = async (emoji, msgKey = webMessage.key) => {
     return await socket.sendMessage(remoteJid, {
       react: {
         text: emoji,
         key: msgKey,
       },
     });
+  };
+
+  const sendReact = async (emoji, msgKey = webMessage.key) => {
+    reactionState.reacted = true;
+    return await rawReact(emoji, msgKey);
   };
 
   const sendSuccessReact = async () => {
@@ -842,6 +853,8 @@ export function loadCommonFunctions({ socket, webMessage }) {
     sendImageFromURL,
     sendLocation,
     sendPoll,
+    rawReact,
+    reactionState,
     sendReact,
     sendReply,
     sendStickerFromBuffer,
