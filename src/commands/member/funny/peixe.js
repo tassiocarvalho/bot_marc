@@ -1,18 +1,14 @@
-import path from "node:path";
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import { addGold, enrollPlayer, getGold } from "../../../services/gold.js";
 import { addFishingCatch } from "../../../utils/database.js";
-import { FUNNY_DIR } from "../../../utils/funnyMeter.js";
 import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
-
-const GIFS_DIR = path.resolve(FUNNY_DIR, "peixe");
 
 // Limite de pescarias por pessoa, por grupo, na última hora. Evita que alguém
 // infle o rank mandando /peixe sem parar. Fica em memória (zera se o bot
 // reinicia), que é suficiente para spam.
-const PLAYS_PER_HOUR = 5;
+const PLAYS_PER_HOUR = 10;
 const WINDOW_IN_MILLISECONDS = 60 * 60 * 1000;
 const playLog = new Map();
 
@@ -46,13 +42,15 @@ function registerPlay(key) {
 
 /**
  * Tudo que pode sair do rio. `chance` é o peso do sorteio (somam 100).
+ * `emoji` é o bicho que aparece na "linha de fisgada" (sem GIF, só texto).
  * Resultados com `items` sorteiam um item e um peso entre `kg[0]` e
- * `kg[1]`; os sem `items` são os fracassos.
+ * `kg[1]`; os sem `items` (ou com `bad`) são os fracassos.
  */
 const CATCHES = [
   {
     chance: 22,
-    gif: "lixo.mp4",
+    emoji: "🥾",
+    flop: "🎣〰️〰️🗑️  (puxou puro entulho)",
     title: "🗑️ *LIXO* 🗑️",
     gold: [1, 3],
     items: [
@@ -71,7 +69,7 @@ const CATCHES = [
   },
   {
     chance: 27,
-    gif: "comum.mp4",
+    emoji: "🐟",
     title: "🐟 *COMUM* 🐟",
     gold: [3, 8],
     items: [
@@ -89,7 +87,7 @@ const CATCHES = [
   },
   {
     chance: 17,
-    gif: "raro.mp4",
+    emoji: "🐠",
     title: "🐠 *RARO* 🐠",
     gold: [10, 25],
     items: [
@@ -107,7 +105,8 @@ const CATCHES = [
   {
     chance: 8,
     bad: true,
-    gif: "lixo.mp4",
+    emoji: "☠️",
+    flop: "🎣〰️🤢☠️  (veio lixo tóxico)",
     title: "☠️ *AZAR* ☠️",
     gold: [-14, -1],
     items: [
@@ -126,7 +125,8 @@ const CATCHES = [
   },
   {
     chance: 8,
-    gif: "tapa.mp4",
+    emoji: "👋",
+    flop: "🐟👋😵  *TAPA NA CARA!*",
     title: "👋 *FRACASSO* 👋",
     gold: [0, 0],
     phrases: [
@@ -136,7 +136,8 @@ const CATCHES = [
   },
   {
     chance: 7,
-    gif: "caiu.mp4",
+    emoji: "💦",
+    flop: "🏊💦🌊  *SPLASH!*",
     title: "💦 *FRACASSO* 💦",
     gold: [0, 0],
     phrases: [
@@ -146,7 +147,7 @@ const CATCHES = [
   },
   {
     chance: 7,
-    gif: "epico.mp4",
+    emoji: "🦈",
     title: "🦈 *ÉPICO* 🦈",
     gold: [30, 60],
     items: [
@@ -161,7 +162,7 @@ const CATCHES = [
   },
   {
     chance: 3,
-    gif: "lendario.mp4",
+    emoji: "🐉",
     title: "🐉 *LENDÁRIO* 🐉",
     gold: [80, 150],
     items: [
@@ -176,7 +177,7 @@ const CATCHES = [
   },
   {
     chance: 1,
-    gif: "mitico.mp4",
+    emoji: "🐳",
     title: "✨ *MÍTICO* ✨",
     gold: [200, 350],
     items: [
@@ -221,6 +222,32 @@ function formatWeight(kg) {
   return `${kg.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg`;
 }
 
+/**
+ * "Linha de fisgada" em texto: a linha cresce (escala log) com o peso, então
+ * peixe pesado vem com uma puxada LONGA — substitui o GIF sem pesar o chat.
+ */
+function reel(kg, emoji) {
+  const length =
+    kg == null
+      ? 8
+      : Math.max(2, Math.min(20, Math.round(Math.log10(kg + 1) * 6) + 2));
+
+  return `🎣${"━".repeat(length)}${emoji}`;
+}
+
+/** Comentário engraçado do porte do bicho — quanto mais pesado, mais exagero. */
+function weightTier(kg) {
+  if (kg == null) return "📏 de um tamanho que nem a ciência explica";
+  if (kg < 0.5) return "🤏 miudinho, cabe no bolso";
+  if (kg < 2) return "🙂 dá pra um petisco";
+  if (kg < 10) return "👍 tamanho honesto, serve a janta";
+  if (kg < 50) return "😳 peixe GRANDE! segura firme";
+  if (kg < 200) return "💪 PESADÃO! chama o parça pra ajudar a puxar";
+  if (kg < 1000) return "🏋️ precisa de guincho pra tirar da água";
+  if (kg < 5000) return "🚛 vai de caminhão... e reza pro Ibama não ver";
+  return "🐋🚨 MONSTRO DOS MARES! isso nem devia existir";
+}
+
 export default {
   name: "peixe",
   description: "Joga a vara no rio e vê o que vem: de bota velha a peixe mítico.",
@@ -232,8 +259,8 @@ export default {
   handle: async ({
     isGroup,
     remoteJid,
-    sendGifFromFile,
     sendReact,
+    sendReply,
     socket,
     userLid,
     webMessage,
@@ -264,6 +291,7 @@ export default {
     const result = drawCatch();
     const mention = `@${onlyNumbers(userLid)}`;
 
+    let visual;
     let body;
     let caught = null;
 
@@ -273,6 +301,7 @@ export default {
       const item = pick(result.items);
 
       caught = { kg: 0, name: null };
+      visual = result.flop;
       body = `${mention} jogou a vara e puxou *${item.name}*...\n\n${pick(result.phrases)}`;
     } else if (result.items) {
       const item = pick(result.items);
@@ -280,10 +309,12 @@ export default {
       const weight = kg !== null ? formatWeight(kg) : "peso incalculável";
 
       caught = { kg, name: item.name };
-      body = `${mention} jogou a vara e fisgou *${item.name}*!\n⚖️ ${weight}\n\n${pick(result.phrases)}`;
+      visual = reel(kg, result.emoji);
+      body = `${mention} jogou a vara e fisgou *${item.name}*!\n⚖️ ${weight} · ${weightTier(kg)}\n\n${pick(result.phrases)}`;
     } else {
       // Fracasso (tapa/caiu): conta a tentativa, mas não fisgou nada.
       caught = { kg: 0, name: null };
+      visual = result.flop;
       body = `${mention} jogou a vara e...\n\n${pick(result.phrases)}`;
     }
 
@@ -311,9 +342,8 @@ export default {
           ? `\n🪙 ${goldEarned} gold`
           : "";
 
-    await sendGifFromFile(
-      path.resolve(GIFS_DIR, result.gif),
-      `🎣 *PESCARIA* 🎣\n${result.title}\n\n${body}${goldLine}`,
+    await sendReply(
+      `🎣 *PESCARIA* 🎣\n${result.title}\n\n${visual}\n\n${body}${goldLine}`,
       [userLid],
     );
   },
