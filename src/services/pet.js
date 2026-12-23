@@ -170,6 +170,49 @@ export function levelFromXp(xp) {
 
 export const titleFor = (level) => TITLES.find(([min]) => level >= min)[1];
 
+/** XP mínimo para ESTAR no nível `level` (inverso do levelFromXp). */
+export function xpForLevel(level) {
+  const target = Math.max(1, Math.floor(level));
+  // Soma do XP necessário em cada nível anterior: 50*(1+2+...+(L-1)).
+  return (50 * (target - 1) * target) / 2;
+}
+
+/**
+ * Painel admin (/sistemapet): soma (ou tira, se negativo) XP de um pet e
+ * recalcula o nível. Não dá pontos de bônus — é override, não jogabilidade.
+ */
+export function adminGiveXp(groupId, ownerId, amount, now = Date.now()) {
+  const pet = loadPet(groupId, ownerId, now);
+  if (!pet) return { error: "NO_PET" };
+
+  const beforeXp = pet.xp;
+  const beforeLevel = levelFromXp(pet.xp).level;
+
+  pet.xp = Math.max(0, Math.round(pet.xp + amount));
+  pet.nivel = levelFromXp(pet.xp).level;
+  savePet(pet);
+
+  return { pet, beforeXp, afterXp: pet.xp, beforeLevel, afterLevel: pet.nivel };
+}
+
+/**
+ * Painel admin (/sistemapet): coloca o pet direto num nível, ajustando o XP
+ * para o mínimo daquele nível.
+ */
+export function adminSetLevel(groupId, ownerId, level, now = Date.now()) {
+  const pet = loadPet(groupId, ownerId, now);
+  if (!pet) return { error: "NO_PET" };
+
+  const beforeXp = pet.xp;
+  const beforeLevel = levelFromXp(pet.xp).level;
+
+  pet.xp = xpForLevel(level);
+  pet.nivel = levelFromXp(pet.xp).level;
+  savePet(pet);
+
+  return { pet, beforeXp, afterXp: pet.xp, beforeLevel, afterLevel: pet.nivel };
+}
+
 /** Aplica a passagem do tempo nos status. */
 export function applyTime(pet, now = Date.now()) {
   const hours = Math.max(0, (now - (pet.ultimoTick || now)) / HOUR);
