@@ -592,6 +592,15 @@ const bar = (value) => {
 export function describePet(pet, now = Date.now()) {
   const info = SPECIES[pet.especie];
   const { level, current, needed } = levelFromXp(pet.xp);
+
+  // Próxima fase de vida (casa com os títulos e com a arte do pet-art.js).
+  const nextMilestone = level < 5 ? 5 : level < 10 ? 10 : level < 20 ? 20 : null;
+  const nextStageLabel =
+    level < 5 ? "🎀 Jovem" : level < 10 ? "👑 Adulto" : "👑✨ Lendário";
+  const evoLine = nextMilestone
+    ? `\n🌱 Faltam *${(xpForLevel(nextMilestone) - pet.xp).toLocaleString("pt-BR")} XP* pra virar ${nextStageLabel}`
+    : `\n👑✨ Fase máxima atingida — Lendário!`;
+
   const asleep = isSleeping(pet, now);
   const sleeping = asleep ? `\n😴 *Dormindo* — acorda em ${formatWait(pet.dormindoAte - now)}` : "";
   const s = pet.status;
@@ -607,7 +616,7 @@ export function describePet(pet, now = Date.now()) {
   else if (hints.length) footer = `⚠️ ${pet.nome} ${hints.join(", ")}!`;
 
   return `${info.emoji} *${pet.nome}* — ${info.label} ${pet.cor}
-🏷️ ${titleFor(level)} · Nível *${level}* (${current}/${needed} XP)
+🏷️ ${titleFor(level)} · Nível *${level}* (${current}/${needed} XP)${evoLine}
 ⭐ *${pet.pontos} pts*${sleeping}
 
 🍗 Fome      ${bar(s.fome)}

@@ -159,7 +159,7 @@ function mouth(species, mood) {
   }
 }
 
-function extras(species, mood) {
+function extras(species, mood, stage = "adulto") {
   switch (mood) {
     case "sono":
       return `<g fill="none" stroke="#6C7BD8" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
@@ -175,8 +175,9 @@ function extras(species, mood) {
         <ellipse cx="438" cy="58" rx="62" ry="44" fill="#fff" stroke="${INK}" stroke-width="5"/>
         ${food(species, 438, 58, 0.95)}`;
     case "comendo":
-      return `${food(species, 256, 352, 1.05)}
-        <circle cx="200" cy="372" r="5" fill="#E9B97A"/><circle cx="318" cy="380" r="4" fill="#E9B97A"/><circle cx="300" cy="396" r="5" fill="#E9B97A"/>`;
+      return `${bowl(256, 392, stage)}
+        ${food(species, 256, 360, 1.05)}
+        <circle cx="196" cy="372" r="5" fill="#E9B97A"/><circle cx="322" cy="380" r="4" fill="#E9B97A"/><circle cx="300" cy="400" r="5" fill="#E9B97A"/>`;
     case "brincando":
       return `<g transform="translate(428 418)">
           <circle r="40" fill="#FF6B6B" stroke="${INK}" stroke-width="5"/>
@@ -219,6 +220,40 @@ function extras(species, mood) {
     default:
       return "";
   }
+}
+
+/** Fase de vida pelo nível (casa com os títulos do pet.js). */
+export function stageFromLevel(level = 1) {
+  if (level >= 20) return "lendario";
+  if (level >= 10) return "adulto";
+  if (level >= 5) return "jovem";
+  return "filhote";
+}
+
+/** Tamanho do bicho por fase: filhote é pequeno, lendário é grandão. */
+const STAGE_SCALE = { filhote: 0.78, jovem: 0.9, adulto: 1, lendario: 1.08 };
+
+/** Capa (atrás do corpo), a partir do Nv15. Gato roxa, cachorro vermelha. */
+function capeBehind(species, level) {
+  if (level < 15) return "";
+
+  const cor = species === "gato" ? "#8E44AD" : "#E03131";
+  const dark = species === "gato" ? "#6C3483" : "#B02020";
+
+  return `<path d="M152 318 Q256 276 360 318 L430 476 Q256 436 82 476 Z" fill="${cor}" stroke="${dark}" stroke-width="6" stroke-linejoin="round" opacity="0.95"/>
+    <path d="M152 318 Q256 300 360 318" fill="none" stroke="${dark}" stroke-width="8" stroke-linecap="round"/>`;
+}
+
+/** Tigela que fica mais chique conforme a fase (lata → azul → dourada). */
+function bowl(cx, cy, stage) {
+  const cor =
+    stage === "lendario" ? "#FFD43B" : stage === "adulto" ? "#4DABF7" : "#C2C7D0";
+  const dark =
+    stage === "lendario" ? "#C99400" : stage === "adulto" ? "#1C7ED6" : "#8A909C";
+
+  return `<path d="M${cx - 66} ${cy} A66 34 0 0 0 ${cx + 66} ${cy} Z" fill="${cor}" stroke="${INK}" stroke-width="5" stroke-linejoin="round"/>
+    <ellipse cx="${cx}" cy="${cy}" rx="66" ry="18" fill="${cor}" stroke="${INK}" stroke-width="5"/>
+    <ellipse cx="${cx}" cy="${cy}" rx="52" ry="12" fill="${dark}" opacity="0.45"/>`;
 }
 
 function accessories(species, level) {
@@ -311,14 +346,24 @@ export function buildPetSvg({ species, color, mood = "feliz", level = 1, name })
       ? ""
       : `<ellipse cx="160" cy="292" rx="24" ry="13" fill="#FF8FA3" opacity="0.55"/><ellipse cx="352" cy="292" rx="24" ry="13" fill="#FF8FA3" opacity="0.55"/>`;
 
+  const stage = stageFromLevel(level);
+  const scale = STAGE_SCALE[stage] || 1;
+  // Cresce ancorado nos pés (base), pra não "flutuar" e não estourar a arte.
+  const grow =
+    scale === 1 ? "" : ` transform="translate(256 486) scale(${scale}) translate(-256 -486)"`;
+  const shadowRx = Math.round(160 * (0.7 + 0.3 * scale));
+
   return `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-    <ellipse cx="256" cy="486" rx="160" ry="18" fill="#000" opacity="0.12"/>
-    ${body}
-    ${blush}
-    ${eyesFor(palette, mood)}
-    ${mouth(species, mood)}
-    ${accessories(species, level)}
-    ${extras(species, mood)}
+    <ellipse cx="256" cy="486" rx="${shadowRx}" ry="18" fill="#000" opacity="0.12"/>
+    <g${grow}>
+      ${capeBehind(species, level)}
+      ${body}
+      ${blush}
+      ${eyesFor(palette, mood)}
+      ${mouth(species, mood)}
+      ${accessories(species, level)}
+      ${extras(species, mood, stage)}
+    </g>
     ${name ? nameTag(name, level) : ""}
   </svg>`;
 }
