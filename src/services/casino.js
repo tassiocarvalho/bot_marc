@@ -19,6 +19,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { addGold, getGold, spendGold } from "./gold.js";
+import { depositBanco } from "./banco.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -233,6 +234,11 @@ export function spin(groupId, player, now = Date.now()) {
   }
 
   writeAll(all);
+
+  // Giro perdido: a taxa vira "dinheiro perdido" e acumula no banco central
+  // (que banca a loteria diária). Não mexe no pote do cassino.
+  depositBanco(groupId, CASINO_FEE);
+
   return {
     outcome: "LOSS",
     reels: losingReels(),

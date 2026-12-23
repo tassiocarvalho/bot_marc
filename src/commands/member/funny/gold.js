@@ -33,6 +33,7 @@ Acumule gold e vire o mais rico do grupo!
 🎁 *${prefix}diario* — presente do dia (1x por dia)
 🎰 *${prefix}cassino* — caça-níquel 777 (pote do grupo)
 📈 *${prefix}trade* — daytrade: aposta e tenta multiplicar (ou perde na hora)
+🎟️ *${prefix}loteria* — loteria diária do grupo (banco acumula o que se perde no trade/cassino)
 🛡️ *${prefix}escudo* — protege de roubo (${fmt(SHIELD_COST)} gold / ${SHIELD_HOURS}h; pode quebrar)
 ✨ *${prefix}escudodivino* — escudo INQUEBRÁVEL (${fmt(DIVINE_SHIELD_COST)} gold / ${DIVINE_SHIELD_HOURS}h)
 🦹 *${prefix}roubar @fulano* — tenta roubar o gold de alguém

@@ -17,6 +17,7 @@ import {
   formatDuration,
   playTrade,
 } from "../../../services/gold.js";
+import { depositBanco } from "../../../services/banco.js";
 import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
 
@@ -138,6 +139,8 @@ export default {
         );
 
       case "LOSS":
+        // Aposta perdida some do jogador e acumula no banco central (loteria).
+        depositBanco(remoteJid, result.bet);
         return sendReply(
           `📉 *DAYTRADE* 📉
 @${onlyNumbers(player)} apostou *${fmt(result.bet)} gold* mirando *${mult(result.target)}* 🎯
