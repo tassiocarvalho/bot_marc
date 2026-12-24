@@ -37,7 +37,12 @@ const VIDEO_MAX_HEIGHT = 480;
 // URL da midia devolve 403 na hora de baixar. Qual cliente funciona muda a cada
 // mudanca deles, entao em vez de fixar um, tentamos em ordem e deixamos o
 // padrao por ultimo -- ele volta a ser o melhor assim que o upstream conserta.
-const YOUTUBE_CLIENTS = [null, "web_safari,mweb"];
+// O "tv" entra no meio porque e o unico cliente que passa o "confirm you're
+// not a bot" no IP do servidor usando so o PO Token (provider bgutil na porta
+// 4416) -- sem depender de cookies, que vencem e dao trabalho. Com cookies
+// validos o padrao (null) ja resolve e o tv nem e alcancado; quando o cookie
+// vence, o tv segura o /play e /fsom de link direto.
+const YOUTUBE_CLIENTS = [null, "tv", "web_safari,mweb"];
 
 // So vale trocar de cliente se o erro for do tipo que trocar resolve. Video
 // privado, removido ou falta de rede falha igual em todos.
@@ -403,9 +408,10 @@ async function runYtDlpWithFallback(args, hooks = {}) {
  * @returns {string[]}
  */
 function buildAuthArgs() {
-  // Sem runtime JS o yt-dlp perde formatos do YouTube, e por padrao ele so
-  // procura o deno. O node ja existe em qualquer ambiente que roda o bot.
-  const args = ["--js-runtimes", "node"];
+  // Sem runtime JS o yt-dlp perde formatos do YouTube (o desafio "n" nao e
+  // resolvido). O deno da conta do desafio novo que o node sozinho nao resolve,
+  // entao fica na frente; o node (sempre presente) e a reserva se faltar deno.
+  const args = ["--js-runtimes", "deno", "--js-runtimes", "node"];
 
   if (YTDLP_COOKIES_FILE) {
     if (fs.existsSync(YTDLP_COOKIES_FILE)) {
