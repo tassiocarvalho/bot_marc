@@ -195,18 +195,217 @@ const ALIASES = {
 };
 
 /** Monstros por faixa de nível. Os atributos escalam com o nível do caçador. */
-export const MONSTERS = [
-  { name: "Rato Gigante", emoji: "🐀", min: 1, max: 3 },
-  { name: "Slime Pegajoso", emoji: "🟢", min: 1, max: 4 },
-  { name: "Goblin Ladrão", emoji: "👺", min: 3, max: 7 },
-  { name: "Lobo Cinzento", emoji: "🐺", min: 5, max: 10 },
-  { name: "Orc Brutamontes", emoji: "👹", min: 8, max: 13 },
-  { name: "Esqueleto Guerreiro", emoji: "💀", min: 11, max: 16 },
-  { name: "Troll da Ponte", emoji: "🧌", min: 14, max: 20 },
-  { name: "Golem de Pedra", emoji: "🗿", min: 18, max: 25 },
-  { name: "Wyvern", emoji: "🦎", min: 23, max: 32 },
-  { name: "Dragão Ancião", emoji: "🐉", min: 28, max: MAX_LEVEL },
+/**
+ * Áreas de caça. Cada uma libera num nível e tem monstros de nível fixo:
+ * entrar cedo é arriscado (o monstro pode fugir ou te derrubar), mas rende
+ * mais XP. Ficar numa área fácil é seguro e rende pouco.
+ * Raramente aparece o CHEFE da área: mais forte, 3× XP, 2× gold e baú garantido.
+ * `power` do chefe foi calibrado por simulação: com o melhor equipamento do nível,
+ * quem acabou de liberar a área vence ~40–90% das vezes; 3 níveis depois, quase sempre.
+ */
+export const HUNT_ZONES = [
+  {
+    id: "floresta", name: "Floresta dos Sussurros", emoji: "🌲", min: 1, xp: 1,
+    aliases: ["floresta", "sussurros"],
+    intro: ["entrou na mata fechada", "seguiu os sussurros entre as árvores"],
+    monsters: [
+      { name: "Rato Gigante", emoji: "🐀", level: 1 },
+      { name: "Slime Pegajoso", emoji: "🟢", level: 1 },
+      { name: "Javali Selvagem", emoji: "🐗", level: 2 },
+    ],
+    boss: { name: "Rei Cogumelo", emoji: "🍄", level: 4, power: 1.15 },
+  },
+  {
+    id: "caverna", name: "Caverna Escura", emoji: "🕳️", min: 3, xp: 1.2,
+    aliases: ["caverna escura", "caverna", "escura"],
+    intro: ["acendeu a tocha e desceu na caverna", "ouviu asas batendo no escuro"],
+    monsters: [
+      { name: "Morcego Vampiro", emoji: "🦇", level: 3 },
+      { name: "Goblin Ladrão", emoji: "👺", level: 4 },
+      { name: "Aranha das Sombras", emoji: "🕷️", level: 5 },
+    ],
+    boss: { name: "Chefe Goblin", emoji: "👺", level: 7, power: 0.9 },
+  },
+  {
+    id: "proibida", name: "Caverna Proibida", emoji: "🚫", min: 6, xp: 1.4,
+    aliases: ["caverna proibida", "proibida"],
+    intro: ["ignorou a placa de PERIGO e entrou", "passou pelas correntes da entrada proibida"],
+    monsters: [
+      { name: "Lobo Cinzento", emoji: "🐺", level: 6 },
+      { name: "Kobold Mineiro", emoji: "⛏️", level: 7 },
+      { name: "Orc Batedor", emoji: "👹", level: 8 },
+    ],
+    boss: { name: "Lobisomem Alfa", emoji: "🐺", level: 10, power: 1.05 },
+  },
+  {
+    id: "pantano", name: "Pântano Venenoso", emoji: "🐸", min: 9, xp: 1.6,
+    aliases: ["pantano venenoso", "pantano", "venenoso", "brejo"],
+    intro: ["afundou as botas na lama verde", "prendeu a respiração no ar venenoso"],
+    monsters: [
+      { name: "Sapo Gigante", emoji: "🐸", level: 9 },
+      { name: "Bruxa do Pântano", emoji: "🧙‍♀️", level: 10 },
+      { name: "Hidra Jovem", emoji: "🐍", level: 12 },
+    ],
+    boss: { name: "Crocodilo Ancestral", emoji: "🐊", level: 14, power: 0.95 },
+  },
+  {
+    id: "vale", name: "Vale das Sombras", emoji: "🌑", min: 12, xp: 1.8,
+    aliases: ["vale das sombras", "vale", "sombras"],
+    intro: ["atravessou a névoa do vale", "sentiu o frio das sombras na nuca"],
+    monsters: [
+      { name: "Esqueleto Guerreiro", emoji: "💀", level: 12 },
+      { name: "Espectro Uivante", emoji: "👻", level: 14 },
+      { name: "Cavaleiro Sem Cabeça", emoji: "🏇", level: 16 },
+    ],
+    boss: { name: "Conde Vampiro", emoji: "🧛", level: 18, power: 1.1 },
+  },
+  {
+    id: "deserto", name: "Deserto dos Reis Mortos", emoji: "🏜️", min: 16, xp: 2,
+    aliases: ["deserto dos reis mortos", "deserto", "reis mortos", "piramide"],
+    intro: ["entrou na pirâmide esquecida", "enfrentou a tempestade de areia"],
+    monsters: [
+      { name: "Escorpião Gigante", emoji: "🦂", level: 16 },
+      { name: "Múmia Ancestral", emoji: "🧟", level: 18 },
+      { name: "Serpente de Areia", emoji: "🐍", level: 20 },
+    ],
+    boss: { name: "Faraó Amaldiçoado", emoji: "⚱️", level: 22, power: 1.35 },
+  },
+  {
+    id: "vulcao", name: "Montanha de Fogo", emoji: "🌋", min: 20, xp: 2.3,
+    aliases: ["montanha de fogo", "montanha", "fogo", "vulcao", "lava"],
+    intro: ["subiu a encosta fervendo", "pulou entre rios de lava"],
+    monsters: [
+      { name: "Salamandra de Brasa", emoji: "🦎", level: 20 },
+      { name: "Golem de Magma", emoji: "🗿", level: 22 },
+      { name: "Troll de Fogo", emoji: "🧌", level: 24 },
+    ],
+    boss: { name: "Fênix Sombria", emoji: "🔥", level: 27, power: 1.25 },
+  },
+  {
+    id: "tundra", name: "Tundra Congelada", emoji: "❄️", min: 25, xp: 2.6,
+    aliases: ["tundra congelada", "tundra", "gelo", "neve", "congelada"],
+    intro: ["enfrentou a nevasca", "pisou no lago congelado"],
+    monsters: [
+      { name: "Lobo de Gelo", emoji: "🐺", level: 25 },
+      { name: "Yeti Furioso", emoji: "🦍", level: 27 },
+      { name: "Gigante de Gelo", emoji: "🧊", level: 29 },
+    ],
+    boss: { name: "Rainha do Gelo", emoji: "👸", level: 32, power: 1.35 },
+  },
+  {
+    id: "dragao", name: "Caverna Escura do Dragão", emoji: "🐉", min: 30, xp: 3,
+    aliases: ["caverna escura do dragao", "caverna do dragao", "dragao", "covil"],
+    intro: ["entrou no covil cheio de ossos", "pisou num tesouro... e algo acordou"],
+    monsters: [
+      { name: "Wyvern", emoji: "🦎", level: 30 },
+      { name: "Dragão Jovem", emoji: "🐲", level: 33 },
+      { name: "Dragão Ancião", emoji: "🐉", level: 36 },
+    ],
+    boss: { name: "Dragão Negro Primordial", emoji: "🐉", level: 40, power: 1.2 },
+  },
+  {
+    id: "cidadela", name: "Cidadela do Rei Demônio", emoji: "🏰", min: 38, xp: 3.5,
+    aliases: ["cidadela do rei demonio", "cidadela", "rei demonio", "demonio", "inferno"],
+    intro: ["cruzou o portão do inferno", "subiu a escadaria de ossos da cidadela"],
+    monsters: [
+      { name: "Demônio Guardião", emoji: "😈", level: 38 },
+      { name: "Lich Imortal", emoji: "💀", level: 42 },
+      { name: "Arquidemônio", emoji: "👿", level: 45 },
+    ],
+    boss: { name: "Rei Demônio", emoji: "👹", level: 50, power: 1.1 },
+  },
 ];
+
+/** Todos os monstros comuns (compatibilidade). */
+export const MONSTERS = HUNT_ZONES.flatMap((zone) => zone.monsters);
+
+export const BOSS_CHANCE = 0.07;
+export const BOSS_HP_MULT = 1.5;
+export const BOSS_XP_MULT = 3;
+export const BOSS_GOLD_MULT = 2;
+
+/**
+ * Lugares de trabalho: renda segura a cada 30 min. Lugares melhores liberam
+ * com o nível e dão bem mais XP (o gold sobe pouco: o teto do dia continua).
+ */
+export const WORK_PLACES = [
+  {
+    id: "mina", name: "Mina de Cobre", emoji: "⛏️", min: 1, xp: 10, gold: 1,
+    aliases: ["mina de cobre", "mina", "cobre"],
+    jobs: ["quebrou pedra o dia todo", "encheu três carrinhos de minério", "achou um veio de cobre"],
+  },
+  {
+    id: "lavoura", name: "Lavoura do Vilarejo", emoji: "🌾", min: 4, xp: 20, gold: 1.05,
+    aliases: ["lavoura do vilarejo", "lavoura", "fazenda", "roca", "vilarejo"],
+    jobs: ["colheu um campo de trigo", "espantou os corvos da plantação", "ordenhou as vacas do vilarejo"],
+  },
+  {
+    id: "porto", name: "Porto dos Pescadores", emoji: "⚓", min: 8, xp: 35, gold: 1.1,
+    aliases: ["porto dos pescadores", "porto", "cais", "pescadores"],
+    jobs: ["descarregou um navio mercante", "consertou redes de pesca", "vigiou o cais contra piratas"],
+  },
+  {
+    id: "forja", name: "Forja dos Anões", emoji: "⚒️", min: 12, xp: 55, gold: 1.15,
+    aliases: ["forja dos anoes", "forja", "ferreiro", "anoes"],
+    jobs: ["forjou espadas com os anões", "temperou aço na água gelada", "afiou machados de guerra"],
+  },
+  {
+    id: "biblioteca", name: "Biblioteca Arcana", emoji: "📚", min: 17, xp: 80, gold: 1.2,
+    aliases: ["biblioteca arcana", "biblioteca", "arcana", "livros"],
+    jobs: ["copiou grimórios proibidos", "organizou pergaminhos que flutuam", "traduziu runas antigas"],
+  },
+  {
+    id: "castelo", name: "Castelo do Rei", emoji: "👑", min: 23, xp: 110, gold: 1.3,
+    aliases: ["castelo do rei", "castelo", "rei", "guarda real"],
+    jobs: ["fez a guarda real do trono", "escoltou a princesa pelo jardim", "treinou os cavaleiros do rei"],
+  },
+  {
+    id: "conselho", name: "Conselho dos Magos", emoji: "🔮", min: 30, xp: 150, gold: 1.4,
+    aliases: ["conselho dos magos", "conselho", "magos", "torre dos magos"],
+    jobs: ["selou um portal instável", "ensinou feitiços aos aprendizes", "estudou uma profecia antiga"],
+  },
+  {
+    id: "torre", name: "Torre Celestial", emoji: "🌌", min: 40, xp: 200, gold: 1.5,
+    aliases: ["torre celestial", "torre", "celestial", "ceu"],
+    jobs: ["guardou as estrelas do céu", "negociou com anjos da torre", "mapeou constelações perdidas"],
+  },
+];
+
+/** Chance de achar um item enquanto trabalha. */
+export const WORK_FIND_CHANCE = 0.06;
+
+/** Acha a área/lugar pelo texto (nome, apelido ou número da lista). */
+function findPlace(list, text) {
+  const key = normalizeName(text);
+  if (!key) return null;
+  if (/^\d+$/.test(key)) return list[Number(key) - 1] || null;
+  let best = null;
+  let bestLen = 0;
+  for (const place of list) {
+    for (const alias of [place.id, ...place.aliases]) {
+      const a = normalizeName(alias);
+      if ((key === a || key.includes(a)) && a.length > bestLen) {
+        best = place;
+        bestLen = a.length;
+      }
+    }
+  }
+  return best;
+}
+
+export const findHuntZone = (text) => findPlace(HUNT_ZONES, text);
+export const findWorkPlace = (text) => findPlace(WORK_PLACES, text);
+
+/** Melhor lugar já liberado para o nível. */
+const bestUnlocked = (list, level) => [...list].reverse().find((place) => level >= place.min) || list[0];
+
+/** Áreas e lugares que liberam ao passar de `from` para `to`. */
+export function unlockedBetween(from, to) {
+  return {
+    zones: HUNT_ZONES.filter((zone) => zone.min > from && zone.min <= to),
+    places: WORK_PLACES.filter((place) => place.min > from && place.min <= to),
+  };
+}
 
 // ───────────────────────── UTILITÁRIOS ─────────────────────────
 const safeName = (id) => String(id).replace(/[^\w@.-]/g, "_");
@@ -566,16 +765,35 @@ function pveGoldRoom(daily) {
 
 function rollChest() {
   if (random() >= CHEST_CHANCE) return null;
+  return rollChestItem();
+}
+
+/** Sorteia o item de um baú. */
+function rollChestItem() {
   const roll = random();
   if (roll < 0.6) return "pocao";
   if (roll < 0.85) return "pocaomaior";
   return "elixir";
 }
 
-/** /r cacar — enfrenta um monstro do seu nível. */
-export function hunt(groupId, playerId, now = Date.now()) {
+/**
+ * /r cacar [área] — enfrenta um monstro da área escolhida.
+ * Sem área: a última usada (se ainda vale) ou a melhor já liberada.
+ */
+export function hunt(groupId, playerId, now = Date.now(), zoneText = "") {
   const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
   if (!hero) return notEligible(blocked);
+
+  let zone;
+  if (zoneText) {
+    zone = findHuntZone(zoneText);
+    if (!zone) return { outcome: "UNKNOWN_ZONE", text: zoneText };
+    if (hero.level < zone.min) return { outcome: "ZONE_LOCKED", zone, level: hero.level };
+  } else {
+    const last = HUNT_ZONES.find((z) => z.id === hero.lastZone);
+    zone = last && hero.level >= last.min ? last : bestUnlocked(HUNT_ZONES, hero.level);
+  }
+
   const wait = cooldownLeft(hero, "cacar", now);
   if (wait > 0) return { outcome: "COOLDOWN", waitMs: wait };
 
@@ -584,9 +802,17 @@ export function hunt(groupId, playerId, now = Date.now()) {
     return { outcome: "TOO_WEAK", hp: stats.hp, maxHp: stats.maxHp, regenMs: msToFightHp(hero, now) };
   }
 
-  const options = MONSTERS.filter((m) => hero.level >= m.min && hero.level <= m.max);
-  const monster = pick(options.length ? options : MONSTERS.slice(-1));
-  const mStats = monsterStats(hero.level);
+  hero.lastZone = zone.id;
+  const isBoss = random() < BOSS_CHANCE;
+  const monster = isBoss ? zone.boss : pick(zone.monsters);
+  const mStats = monsterStats(monster.level);
+  if (isBoss) {
+    // Cada chefe tem um fator de força calibrado para ser um desafio no nível da área.
+    const power = monster.power || 1;
+    mStats.atk = Math.round(mStats.atk * power);
+    mStats.def = Math.round(mStats.def * power);
+    mStats.hp = Math.round(mStats.hp * BOSS_HP_MULT * power);
+  }
 
   const result = fight(
     { atk: stats.atk, def: stats.def, hp: stats.hp, crit: stats.crit, magic: stats.magic, pierce: stats.pierce },
@@ -599,7 +825,7 @@ export function hunt(groupId, playerId, now = Date.now()) {
   hero.cooldowns.cacar = now + COOLDOWNS.cacar;
 
   const daily = ensureDaily(hero, now);
-  const base = { monster, hp: Math.floor(hero.hp), maxHp: stats.maxHp, crits: result.crits };
+  const base = { monster, zone, boss: isBoss, hp: Math.floor(hero.hp), maxHp: stats.maxHp, crits: result.crits };
 
   if (result.hpA <= 0) {
     saveHero(hero);
@@ -616,13 +842,16 @@ export function hunt(groupId, playerId, now = Date.now()) {
   const tired = daily.hunts > HUNTS_FULL_PER_DAY;
   const tiredMult = tired ? HUNT_TIRED_MULT : 1;
 
-  const goldRoll = Math.min(40, randInt(5, 12) + hero.level);
+  const goldRoll = Math.min(40, randInt(5, 12) + monster.level) * (isBoss ? BOSS_GOLD_MULT : 1);
   const gold = Math.min(pveGoldRoom(daily), Math.round(goldRoll * tiredMult));
-  const xp = Math.round((15 + 4 * hero.level) * tiredMult * (stats.wisdom ? WISDOM_XP_MULT : 1));
+  const xp = Math.round(
+    (15 + 4 * monster.level) * zone.xp * (isBoss ? BOSS_XP_MULT : 1) * tiredMult * (stats.wisdom ? WISDOM_XP_MULT : 1),
+  );
 
   daily.pveGold += gold;
+  const levelBefore = hero.level;
   const levelsUp = gainXp(hero, xp);
-  const chest = rollChest();
+  const chest = isBoss ? rollChestItem() : rollChest();
   if (chest) hero.inventory[chest] = (hero.inventory[chest] || 0) + 1;
 
   saveHero(hero);
@@ -641,35 +870,58 @@ export function hunt(groupId, playerId, now = Date.now()) {
     chest: chest ? ITEMS[chest] : null,
     levelsUp,
     level: hero.level,
+    unlocked: unlockedBetween(levelBefore, hero.level),
   };
 }
 
-/** /r trabalhar — renda estável a cada 30 min. */
-export function work(groupId, playerId, now = Date.now()) {
+/**
+ * /r trabalhar [lugar] — renda estável a cada 30 min.
+ * Sem lugar: o último usado (se ainda vale) ou o melhor já liberado.
+ */
+export function work(groupId, playerId, now = Date.now(), placeText = "") {
   const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
   if (!hero) return notEligible(blocked);
+
+  let place;
+  if (placeText) {
+    place = findWorkPlace(placeText);
+    if (!place) return { outcome: "UNKNOWN_PLACE", text: placeText };
+    if (hero.level < place.min) return { outcome: "PLACE_LOCKED", place, level: hero.level };
+  } else {
+    const last = WORK_PLACES.find((w) => w.id === hero.lastWork);
+    place = last && hero.level >= last.min ? last : bestUnlocked(WORK_PLACES, hero.level);
+  }
+
   const wait = cooldownLeft(hero, "trabalhar", now);
   if (wait > 0) return { outcome: "COOLDOWN", waitMs: wait };
 
+  hero.lastWork = place.id;
   const daily = ensureDaily(hero, now);
-  const roll = 3 * hero.level + randInt(5, 15);
+  const roll = Math.round((3 * hero.level + randInt(5, 15)) * place.gold);
   const gold = Math.min(pveGoldRoom(daily), roll);
-  const xp = Math.round(10 * (buffActive(hero, "sabedoria", now) ? WISDOM_XP_MULT : 1));
+  const xp = Math.round(place.xp * (buffActive(hero, "sabedoria", now) ? WISDOM_XP_MULT : 1));
 
   daily.pveGold += gold;
   hero.cooldowns.trabalhar = now + COOLDOWNS.trabalhar;
+  const levelBefore = hero.level;
   const levelsUp = gainXp(hero, xp);
+  const found = random() < WORK_FIND_CHANCE ? rollChestItem() : null;
+  if (found) hero.inventory[found] = (hero.inventory[found] || 0) + 1;
   saveHero(hero);
 
   const total = gold > 0 ? addGold(groupId, playerId, gold) : getGold(groupId, playerId);
   return {
     outcome: "OK",
+    place,
+    job: pick(place.jobs),
     gold,
     xp,
     total,
     capped: pveGoldRoom(daily) === 0,
+    found: found ? ITEMS[found] : null,
     levelsUp,
     level: hero.level,
+    unlocked: unlockedBetween(levelBefore, hero.level),
   };
 }
 

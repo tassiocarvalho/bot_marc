@@ -15,10 +15,14 @@ import { getAccount } from "../../../services/gold.js";
 import { SPECIES } from "../../../services/pet.js";
 import {
   ARMORS,
+  BOSS_CHANCE,
+  BOSS_GOLD_MULT,
+  BOSS_XP_MULT,
   COOLDOWNS,
   DAILY_LOSS_RATE,
   HUNTS_FULL_PER_DAY,
   HUNT_TIRED_MULT,
+  HUNT_ZONES,
   ITEMS,
   JOIN_MIN_GOLD,
   LOSS_PROTECTION,
@@ -33,6 +37,8 @@ import {
   RODS,
   SELLABLES,
   WEAPONS,
+  WORK_FIND_CHANCE,
+  WORK_PLACES,
   attack,
   buy,
   cooldownsOf,
@@ -85,6 +91,7 @@ const SUBCOMMANDS = {
   mochila: "mochila", m: "mochila", inventario: "mochila", inventário: "mochila", inv: "mochila", bolsa: "mochila",
   vender: "vender", venda: "vender", vende: "vender", v: "vender", sell: "vender",
   rank: "rank", ranking: "rank", top: "rank",
+  lugares: "lugares", lugar: "lugares", mapa: "lugares", areas: "lugares", áreas: "lugares", zonas: "lugares", mundo: "lugares", onde: "lugares",
   entrar: "ficha", jogar: "ficha", começar: "ficha", comecar: "ficha",
   ajuda: "ajuda", help: "ajuda", h: "ajuda", comandos: "ajuda", "?": "ajuda",
   ligar: "ligar", ativar: "ligar", on: "ligar", "1": "ligar",
@@ -113,8 +120,9 @@ Seu pet do *${p}pet* luta do seu lado! 🐾
 
 📋 *Comandos*
 👤 *${p}r* — sua ficha · *${p}r @fulano* — espiar
-🐗 *${p}r cacar* — caça um monstro (5 min)
-💼 *${p}r trabalhar* — renda garantida (30 min)
+🐗 *${p}r cacar [área]* — caça um monstro (5 min)
+💼 *${p}r trabalhar [lugar]* — renda garantida (30 min)
+🗺️ *${p}r lugares* — mapa de áreas e trabalhos
 ⚔️ *${p}r atacar @fulano* — duelo PvP (10 min)
 🏪 *${p}r loja* · 🛒 *${p}r comprar espada*
 🎒 *${p}r mochila* · 🧪 *${p}r usar pocao*
@@ -125,6 +133,7 @@ Seu pet do *${p}pet* luta do seu lado! 🐾
 ⚡ *Atalhos:* *${p}r c* caçar · *${p}r t* trabalhar · *${p}r a* atacar · *${p}r l* loja · *${p}r m* mochila · *${p}r v* vender
 
 📚 *Ajuda detalhada*
+• *${p}r ajuda lugares* — áreas de caça, chefes e trabalhos
 • *${p}r ajuda combate* — como as lutas funcionam
 • *${p}r ajuda loja* — armas, armaduras e itens
 • *${p}r ajuda pet* — bônus do seu pet
@@ -151,8 +160,9 @@ function helpCombat(p) {
 • 🪄 Cajado: parte do dano é *mágica* e ignora defesa
 • 🐉 Lâmina de Dragão: *ignora 10%* da defesa
 
-🐗 *Caçada* (*${p}r cacar*)
-• Monstro do seu nível, até 8 rodadas
+🐗 *Caçada* (*${p}r cacar [área]*)
+• Monstro da área escolhida, até 8 rodadas (mapa: *${p}r lugares*)
+• Às vezes aparece o *chefe da área* 👑 (${BOSS_XP_MULT}× XP e baú garantido)
 • Vitória: gold + XP · 5% de chance de *baú* 🎁
 • Derrota: não perde gold, só HP
 • Se o monstro aguentar as 8 rodadas, ele *foge*
@@ -299,6 +309,51 @@ Para criar sua ficha de herói você precisa:
 Cumpriu tudo? Mande *${p}r entrar* e boa caçada! 🐗`;
 }
 
+function helpPlaces(p) {
+  return `🗺️ *ÁREAS DE CAÇA E LUGARES DE TRABALHO*
+
+🐗 *Caçar numa área:* *${p}r cacar vale das sombras* (ou *${p}r c 5*)
+• Cada área libera num nível e tem monstros de nível fixo
+• Área acima do seu nível de conforto = *mais XP*, mas o monstro pode fugir ou te derrubar
+• Área fácil = seguro, porém rende pouco
+• Sem dizer a área, você caça na *última que usou* (ou na melhor liberada)
+
+👑 *Chefes*
+• ${pct(BOSS_CHANCE)} de chance de aparecer o *chefe da área*
+• Mais forte e com mais vida, mas dá *${BOSS_XP_MULT}× XP*, *${BOSS_GOLD_MULT}× gold* e *baú garantido* 🎁
+
+💼 *Trabalhar num lugar:* *${p}r trabalhar forja* (ou *${p}r t 4*)
+• Lugares melhores liberam com o nível e dão *bem mais XP*
+• Trabalho é seguro: nunca perde HP
+• ${pct(WORK_FIND_CHANCE)} de chance de achar um item no expediente
+
+📅 O teto de ${fmt(PVE_GOLD_CAP)} gold/dia em PvE continua valendo. Depois dele, só XP.
+📜 Veja a lista completa com o que você já liberou: *${p}r lugares*`;
+}
+
+function placesText(level, p) {
+  const zoneLine = (zone, i) => {
+    const open = level >= zone.min;
+    const lvls = zone.monsters.map((m) => m.level);
+    return `${open ? "✅" : "🔒"} *${i + 1}. ${zone.emoji} ${zone.name}* — Nv${zone.min}+ · ✨ ${zone.xp.toLocaleString("pt-BR")}× XP
+   Monstros Nv${Math.min(...lvls)}–${Math.max(...lvls)} · 👑 ${zone.boss.emoji} ${zone.boss.name}`;
+  };
+  const placeLine = (place, i) => {
+    const open = level >= place.min;
+    return `${open ? "✅" : "🔒"} *${i + 1}. ${place.emoji} ${place.name}* — Nv${place.min}+ · ✨ ${place.xp} XP`;
+  };
+  return `🗺️ *MAPA DO REINO* (você: Nv.${level})
+
+🐗 *ÁREAS DE CAÇA* — *${p}r c <nome ou número>*
+${HUNT_ZONES.map(zoneLine).join("\n")}
+
+💼 *LUGARES DE TRABALHO* — *${p}r t <nome ou número>*
+${WORK_PLACES.map(placeLine).join("\n")}
+
+💡 Ex.: *${p}r c caverna proibida* · *${p}r t 3*
+📚 Regras e chefes: *${p}r ajuda lugares*`;
+}
+
 function helpAdmin(p) {
   return `🛠️ *RPG — ADMINS DO GRUPO*
 
@@ -311,10 +366,11 @@ function helpAdmin(p) {
 }
 
 const HELP_TOPICS = {
+  lugares: helpPlaces, lugar: helpPlaces, mapa: helpPlaces, areas: helpPlaces, áreas: helpPlaces, area: helpPlaces, área: helpPlaces, zonas: helpPlaces, chefe: helpPlaces, chefes: helpPlaces, boss: helpPlaces, trabalho: helpPlaces,
   combate: helpCombat, luta: helpCombat, cacar: helpCombat, caçar: helpCombat, atacar: helpCombat, duelo: helpCombat, hp: helpCombat, vida: helpCombat, nivel: helpCombat, nível: helpCombat,
   loja: helpShop, comprar: helpShop, itens: helpShop, armas: helpShop, armaduras: helpShop, usar: helpShop, equipar: helpShop, mochila: helpShop,
   pet: helpPet, mascote: helpPet, figurinha: helpPet, figurinhas: helpPet,
-  limites: helpLimits, limite: helpLimits, regras: helpLimits, tempo: helpLimits, protecao: helpLimits, proteção: helpLimits, trabalhar: helpLimits,
+  limites: helpLimits, limite: helpLimits, regras: helpLimits, tempo: helpLimits, protecao: helpLimits, proteção: helpLimits, trabalhar: helpPlaces,
   admin: helpAdmin, ligar: helpAdmin, desligar: helpAdmin,
   pesca: helpFishing, pescar: helpFishing, peixe: helpFishing, vara: helpFishing, varas: helpFishing, tesouro: helpFishing, tesouros: helpFishing, vender: helpFishing,
   entrar: helpJoin, requisitos: helpJoin, requisito: helpJoin, comecar: helpJoin, começar: helpJoin, jogar: helpJoin,
@@ -326,10 +382,23 @@ function xpBar(xp, need) {
   return "▰".repeat(filled) + "▱".repeat(10 - filled);
 }
 
-function levelUpLine(levelsUp, level) {
+function levelUpLine(levelsUp, level, unlocked, p) {
   if (!levelsUp) return "";
-  return `\n🎉 *SUBIU DE NÍVEL!* Agora é *Nv.${level}* (HP cheio 💚)`;
+  let text = `\n🎉 *SUBIU DE NÍVEL!* Agora é *Nv.${level}* (HP cheio 💚)`;
+  for (const zone of unlocked?.zones || []) text += `\n🗺️ Nova área de caça: *${zone.emoji} ${zone.name}* → *${p}r c ${zone.aliases[0]}*`;
+  for (const place of unlocked?.places || []) text += `\n💼 Novo trabalho: *${place.emoji} ${place.name}* → *${p}r t ${place.aliases[0]}*`;
+  return text;
 }
+
+const bestFor = (list, level) => [...list].reverse().find((item) => level >= item.min) || list[0];
+const zoneOf = (hero) => {
+  const zone = HUNT_ZONES.find((z) => z.id === hero.lastZone && hero.level >= z.min) || bestFor(HUNT_ZONES, hero.level);
+  return `${zone.emoji} ${zone.name}`;
+};
+const placeOf = (hero) => {
+  const place = WORK_PLACES.find((w) => w.id === hero.lastWork && hero.level >= w.min) || bestFor(WORK_PLACES, hero.level);
+  return `${place.emoji} ${place.name}`;
+};
 
 function fichaText(hero, playerId, now, p) {
   const stats = statsOf(hero, now);
@@ -369,6 +438,7 @@ function fichaText(hero, playerId, now, p) {
 ✨ XP ${fmt(hero.xp)}/${fmt(need)} ${xpBar(hero.xp, need)}
 ❤️ ${fmt(stats.hp)}/${fmt(stats.maxHp)} · 🗡️ ${fmt(stats.atk)} · 🛡️ ${fmt(stats.def)}
 🎒 ${gear}
+🗺️ Caça: ${zoneOf(hero)} · Trabalho: ${placeOf(hero)}
 ${petLine}
 🪙 ${fmt(account.gold)} gold · 🏆 ${hero.pvp.vitorias}V / ${hero.pvp.derrotas}D
 ⏳ 🐗 ${ready(cds.cacar)} · 💼 ${ready(cds.trabalhar)} · ⚔️ ${ready(cds.atacar)}${buffs.length ? `\n${buffs.join(" · ")}` : ""}`;
@@ -575,8 +645,16 @@ ${goldLine}
 
       // ── caçar ──
       case "cacar": {
-        const result = hunt(remoteJid, playerId, now);
+        const result = hunt(remoteJid, playerId, now, words.slice(1).join(" "));
         if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+        if (result.outcome === "UNKNOWN_ZONE") {
+          throw new WarningError(`🗺️ Não achei a área *${result.text}*. Veja o mapa em *${p}r lugares*`);
+        }
+        if (result.outcome === "ZONE_LOCKED") {
+          throw new WarningError(
+            `🔒 *${result.zone.emoji} ${result.zone.name}* libera no *Nv${result.zone.min}* (você é Nv${result.level}).\nVeja onde já pode caçar: *${p}r lugares*`,
+          );
+        }
 
         if (result.outcome === "COOLDOWN") {
           throw new WarningError(`⏳ Você ainda está se recuperando da última caçada. Volte em *${formatWait(result.waitMs)}*.`);
@@ -587,44 +665,64 @@ ${goldLine}
           );
         }
 
-        const m = `${result.monster.emoji} *${result.monster.name}*`;
+        const m = `${result.boss ? "👑 o chefe " : ""}${result.monster.emoji} *${result.monster.name}* (Nv${result.monster.level})`;
+        const where = `${result.zone.emoji} _${result.zone.name}_ — ${at(playerId)} ${pick(result.zone.intro)}...`;
+        const bossAlert = result.boss ? `\n🚨 *O CHEFE DA ÁREA APARECEU!* 🚨` : "";
         if (result.outcome === "DEFEAT") {
           return sendReply(
-            `💀 *DERROTA!* ${at(playerId)} enfrentou ${m} e ${pick(FAIL_HUNT)}\n❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · Gold intacto. Descanse ou use *${p}r usar pocao*\n💡 Equipamento melhor ajuda: *${p}r loja*`,
+            `${where}${bossAlert}\n💀 *DERROTA!* Enfrentou ${m} e ${pick(FAIL_HUNT)}\n❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · Gold intacto. Descanse ou use *${p}r usar pocao*\n💡 Equipamento melhor ajuda: *${p}r loja*`,
             [playerId],
           );
         }
         if (result.outcome === "ESCAPED") {
           return sendReply(
-            `💨 ${m} aguentou o tranco e *fugiu*!\n❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · Sem recompensa desta vez.\n💡 Mais ATK resolve: *${p}r loja armas*`,
+            `${where}${bossAlert}\n💨 ${m} aguentou o tranco e *fugiu*!\n❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · Sem recompensa desta vez.\n💡 Mais ATK resolve: *${p}r loja armas*`,
             [playerId],
           );
         }
 
         const lines = [
-          `🐗 *VITÓRIA!* ${at(playerId)} derrotou ${m}${result.crits ? " com golpe crítico 💥" : ""}`,
+          `${where}${bossAlert}`,
+          `${result.boss ? "👑 *CHEFE DERROTADO!*" : "🐗 *VITÓRIA!*"} Derrotou ${m}${result.crits ? " com golpe crítico 💥" : ""}`,
           `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · ❤️ ${fmt(result.hp)}/${fmt(result.maxHp)}`,
         ];
         if (result.chest) lines.push(`🎁 Achou um baú: *${result.chest.emoji} ${result.chest.name}*!`);
         if (result.tired) lines.push(`😮‍💨 Já passou de ${HUNTS_FULL_PER_DAY} caçadas hoje: recompensa reduzida.`);
         else if (result.capped) lines.push(`📅 Bateu o teto de ${fmt(PVE_GOLD_CAP)} gold do dia em PvE. Agora só XP.`);
 
-        if (result.levelsUp) await sendHeroSticker(playerId, "vitoria");
-        return sendReply(lines.join("\n") + levelUpLine(result.levelsUp, result.level), [playerId]);
+        if (result.levelsUp || result.boss) await sendHeroSticker(playerId, "vitoria");
+        return sendReply(lines.join("\n") + levelUpLine(result.levelsUp, result.level, result.unlocked, p), [playerId]);
       }
 
       // ── trabalhar ──
       case "trabalhar": {
-        const result = work(remoteJid, playerId, now);
+        const result = work(remoteJid, playerId, now, words.slice(1).join(" "));
         if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+        if (result.outcome === "UNKNOWN_PLACE") {
+          throw new WarningError(`🗺️ Não achei o lugar *${result.text}*. Veja o mapa em *${p}r lugares*`);
+        }
+        if (result.outcome === "PLACE_LOCKED") {
+          throw new WarningError(
+            `🔒 *${result.place.emoji} ${result.place.name}* libera no *Nv${result.place.min}* (você é Nv${result.level}).\nVeja onde já pode trabalhar: *${p}r lugares*`,
+          );
+        }
         if (result.outcome === "COOLDOWN") {
           throw new WarningError(`⏳ Expediente encerrado! Volte ao trabalho em *${formatWait(result.waitMs)}*.`);
         }
-        const job = pick(["vigiou a muralha 🏰", "forjou ferraduras ⚒️", "entregou cartas a cavalo 🐎", "colheu ervas raras 🌿", "escoltou uma caravana 🛒"]);
-        const lines = [`💼 ${at(playerId)} ${job}`, `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · Saldo: ${fmt(result.total)}`];
+        const lines = [
+          `${result.place.emoji} _${result.place.name}_ — ${at(playerId)} ${result.job}`,
+          `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · Saldo: ${fmt(result.total)}`,
+        ];
+        if (result.found) lines.push(`🎁 Achou no expediente: *${result.found.emoji} ${result.found.name}*!`);
         if (result.capped) lines.push(`📅 Teto de ${fmt(PVE_GOLD_CAP)} gold do dia em PvE atingido.`);
         if (result.levelsUp) await sendHeroSticker(playerId, "vitoria");
-        return sendReply(lines.join("\n") + levelUpLine(result.levelsUp, result.level), [playerId]);
+        return sendReply(lines.join("\n") + levelUpLine(result.levelsUp, result.level, result.unlocked, p), [playerId]);
+      }
+
+      // ── mapa ──
+      case "lugares": {
+        const own = loadHero(remoteJid, playerId, now);
+        return sendReply(placesText(own?.level || 1, p));
       }
 
       // ── atacar ──

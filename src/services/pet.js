@@ -519,6 +519,8 @@ export function wakeUp(groupId, ownerId, now = Date.now()) {
   if (!isSleeping(pet, now)) return { error: `👀 ${pet.nome} já está acordado!` };
 
   pet.dormindoAte = null;
+  // Acordou antes da hora: o sono reparador do /rpg termina agora também.
+  if (pet.ultimoSono) pet.ultimoSono.fim = Math.min(pet.ultimoSono.fim, now);
   savePet(pet);
   return { pet, mood: moodOf(pet, now), text: `⏰ ${pet.nome} acordou meio sonolento... 🥱` };
 }

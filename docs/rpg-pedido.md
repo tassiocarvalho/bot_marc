@@ -37,8 +37,9 @@ O documento original continua como visão de produto; **este arquivo descreve o 
 | Comando | Atalho | O que faz |
 |---|---|---|
 | `/r` · `/r entrar` · `/r @fulano` | | ficha (cria se cumprir os requisitos) / espiar |
-| `/r cacar` | `c` | caça um monstro do seu nível (5 min) |
-| `/r trabalhar` | `t` | renda garantida (30 min) |
+| `/r cacar [área]` | `c` | caça na área escolhida (nome ou número); sem área, a última usada (5 min) |
+| `/r trabalhar [lugar]` | `t` | renda garantida no lugar escolhido (30 min) |
+| `/r lugares` | | mapa: áreas de caça e lugares de trabalho, com o que já liberou |
 | `/r atacar @fulano` | `a` | duelo PvP (10 min) |
 | `/r loja [armas/armaduras/itens/varas]` | `l` | loja |
 | `/r comprar <item> [qtd]` | | compra (equipamento e vara já equipam) |
@@ -47,7 +48,7 @@ O documento original continua como visão de produto; **este arquivo descreve o 
 | `/r mochila` | `m` | equipamentos, itens e tesouros |
 | `/r vender <tesouro> [qtd]` · `/r vender tudo` | `v` | vende tesouros da pesca |
 | `/r rank` | | top 10 por poder (Nível×100 + ATK + DEF) |
-| `/r ajuda [combate/loja/pet/pesca/entrar/limites/admin]` | | ajuda geral e sub-ajudas |
+| `/r ajuda [lugares/combate/loja/pet/pesca/entrar/limites/admin]` | | ajuda geral e sub-ajudas |
 | `/r ligar` · `/r desligar` | | (admin do grupo ou dono do bot) |
 
 ## Regras principais
@@ -55,8 +56,37 @@ O documento original continua como visão de produto; **este arquivo descreve o 
 - HP: `100 + 15×nível` (+ armadura); regenera 20% do máximo a cada 30 min (2× enquanto o pet dorme no `/pet`, o "sono reparador"); abaixo de 10% não luta.
 - XP para subir: `100 × nível^1,5`; subir de nível enche o HP. Nível máximo 50.
 - Golpe: `ATK×(0,85–1,15) − DEF×(0,85–1,15)×0,6`, mínimo 1. Arco: crítico 5% (×1,5). Cajado: 10% do ATK como dano mágico. Lâmina: ignora 10% da DEF. Armadura de Dragão: −25% no crítico recebido.
-- Caçada: até 8 rodadas; vitória dá `min(40, 5–12 + nível)` gold e `15 + 4×nível` XP; 5% de baú (consumível). Derrota só tira HP.
-- Trabalho: `3×nível + 5–15` gold, +10 XP.
+- Caçada: até 8 rodadas contra um monstro **da área** (nível fixo do monstro, não do herói); vitória dá `min(40, 5–12 + nível do monstro)` gold e `(15 + 4×nível do monstro) × multiplicador da área` XP; 5% de baú (consumível). Derrota só tira HP.
+- Chefe da área: 7% de chance; vida ×1,5; 3× XP, 2× gold e baú garantido.
+- Trabalho: `(3×nível + 5–15) × multiplicador do lugar` gold e o XP fixo do lugar; 6% de achar um item.
+
+### Áreas de caça
+
+| # | Área | Libera | Monstros (Nv) | XP | Chefe (Nv) |
+|---|---|---|---|---|---|
+| 1 | 🌲 Floresta dos Sussurros | 1 | Rato 1, Slime 1, Javali 2 | 1× | Rei Cogumelo 4 |
+| 2 | 🕳️ Caverna Escura | 3 | Morcego 3, Goblin 4, Aranha 5 | 1,2× | Chefe Goblin 7 |
+| 3 | 🚫 Caverna Proibida | 6 | Lobo 6, Kobold 7, Orc 8 | 1,4× | Lobisomem Alfa 10 |
+| 4 | 🐸 Pântano Venenoso | 9 | Sapo 9, Bruxa 10, Hidra 12 | 1,6× | Crocodilo Ancestral 14 |
+| 5 | 🌑 Vale das Sombras | 12 | Esqueleto 12, Espectro 14, Cavaleiro Sem Cabeça 16 | 1,8× | Conde Vampiro 18 |
+| 6 | 🏜️ Deserto dos Reis Mortos | 16 | Escorpião 16, Múmia 18, Serpente 20 | 2× | Faraó Amaldiçoado 22 |
+| 7 | 🌋 Montanha de Fogo | 20 | Salamandra 20, Golem de Magma 22, Troll 24 | 2,3× | Fênix Sombria 27 |
+| 8 | ❄️ Tundra Congelada | 25 | Lobo de Gelo 25, Yeti 27, Gigante 29 | 2,6× | Rainha do Gelo 32 |
+| 9 | 🐉 Caverna Escura do Dragão | 30 | Wyvern 30, Dragão Jovem 33, Dragão Ancião 36 | 3× | Dragão Negro Primordial 40 |
+| 10 | 🏰 Cidadela do Rei Demônio | 38 | Demônio 38, Lich 42, Arquidemônio 45 | 3,5× | Rei Demônio 50 |
+
+### Lugares de trabalho
+
+| # | Lugar | Libera | XP | Gold |
+|---|---|---|---|---|
+| 1 | ⛏️ Mina de Cobre | 1 | 10 | 1× |
+| 2 | 🌾 Lavoura do Vilarejo | 4 | 20 | 1,05× |
+| 3 | ⚓ Porto dos Pescadores | 8 | 35 | 1,1× |
+| 4 | ⚒️ Forja dos Anões | 12 | 55 | 1,15× |
+| 5 | 📚 Biblioteca Arcana | 17 | 80 | 1,2× |
+| 6 | 👑 Castelo do Rei | 23 | 110 | 1,3× |
+| 7 | 🔮 Conselho dos Magos | 30 | 150 | 1,4× |
+| 8 | 🌌 Torre Celestial | 40 | 200 | 1,5× |
 - **Teto PvE: 300 gold/dia** (caçar + trabalhar). Depois de 30 caçadas, recompensa a 20%.
 - Duelo: até 6 rodadas; vencedor leva `min(3% do gold do perdedor, 150)` + 30 XP; quem ataca e perde paga ao atacado.
 - Proteções: novato (Nv1–3) imune até o Nv4 ou até atacar; diferença máxima de 5 níveis; 3 duelos por alvo em 24h; ninguém perde mais de 25% do gold por dia em duelos (depois: 12 h imune); escudo do `/escudo` bloqueia duelo.

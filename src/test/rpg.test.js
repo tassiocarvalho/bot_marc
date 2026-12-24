@@ -4,9 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { addGold, buyShield, getGold, setGoldFile } from "../services/gold.js";
-import { adoptPet, loadPet, savePet, setPetsDir } from "../services/pet.js";
+import { adoptPet, loadPet, savePet, setPetsDir, wakeUp } from "../services/pet.js";
 import {
+  BOSS_XP_MULT,
   COOLDOWNS,
+  findHuntZone,
+  findWorkPlace,
+  unlockedBetween,
   JOIN_MIN_GOLD,
   NO_ROD,
   PVE_GOLD_CAP,
@@ -309,6 +313,19 @@ describe("rpg: loja, mochila e pet", () => {
     assert.equal(Math.round(loadHero(G, B, T + HOUR).hp), Math.round(max * 0.4));
   });
 
+  it("acordar o pet antes da hora encerra o sono reparador", () => {
+    ready(A);
+    const max = statsOf(hero(A), T).maxHp;
+    hero(A, { hp: 0, hpAt: T });
+    const pet = loadPet(G, A, T);
+    pet.dormindoAte = T + 4 * HOUR;
+    pet.ultimoSono = { inicio: T, fim: T + 4 * HOUR };
+    savePet(pet);
+    assert.equal(wakeUp(G, A, T + 30 * MIN).error, undefined);
+    // 30 min dormindo (2×) + 30 min acordado = 60%, não 80%.
+    assert.equal(Math.round(loadHero(G, A, T + HOUR).hp), Math.round(max * 0.6));
+  });
+
   it("tempo de espera para lutar cai pela metade com o pet dormindo", () => {
     ready(A);
     hero(A, { hp: 0, hpAt: T });
@@ -395,5 +412,85 @@ describe("rpg: figurinhas", () => {
     assert.equal(first.buffer.subarray(8, 12).toString(), "WEBP");
     const second = await renderHeroSticker(options);
     assert.equal(second.cached, true);
+  });
+});
+
+describe("rpg: áreas de caça, chefes e lugares de trabalho", () => {
+  const strong = { weapon: "lamina", armor: "dragao", novato: false };
+
+  it("acha a área e o lugar pelo nome, apelido ou número", () => {
+    assert.equal(findHuntZone("caverna escura do dragão").id, "dragao");
+    assert.equal(findHuntZone("caverna").id, "caverna");
+    assert.equal(findHuntZone("na caverna proibida").id, "proibida");
+    assert.equal(findHuntZone("3").id, "proibida");
+    assert.equal(findHuntZone("vale das sombras").id, "vale");
+    assert.equal(findHuntZone("lugar nenhum"), null);
+    assert.equal(findWorkPlace("castelo do rei").id, "castelo");
+    assert.equal(findWorkPlace("ferreiro").id, "forja");
+    assert.equal(findWorkPlace("2").id, "lavoura");
+  });
+
+  it("área acima do nível fica trancada; nome errado avisa", () => {
+    ready(A);
+    const locked = hunt(G, A, T, "vale das sombras");
+    assert.equal(locked.outcome, "ZONE_LOCKED");
+    assert.equal(locked.zone.min, 12);
+    assert.equal(hunt(G, A, T, "marte").outcome, "UNKNOWN_ZONE");
+    assert.equal(work(G, A, T, "castelo").outcome, "PLACE_LOCKED");
+    assert.equal(work(G, A, T, "lua").outcome, "UNKNOWN_PLACE");
+  });
+
+  it("sem área caça na melhor liberada e depois lembra a escolhida", () => {
+    ready(A);
+    hero(A, { level: 12, ...strong });
+    assert.equal(hunt(G, A, T).zone.id, "vale");
+    assert.equal(hunt(G, A, T + COOLDOWNS.cacar, "proibida").zone.id, "proibida");
+    assert.equal(hunt(G, A, T + 2 * COOLDOWNS.cacar).zone.id, "proibida");
+  });
+
+  it("área mais difícil dá mais XP", () => {
+    ready(A);
+    hero(A, { level: 12, ...strong, hp: 9999, hpAt: T });
+    const easy = hunt(G, A, T, "floresta");
+    hero(A, { hp: 9999, hpAt: T + COOLDOWNS.cacar });
+    const hard = hunt(G, A, T + COOLDOWNS.cacar, "proibida");
+    assert.equal(easy.outcome, "VICTORY");
+    assert.equal(hard.outcome, "VICTORY");
+    assert.ok(hard.xp > easy.xp * 2);
+  });
+
+  it("chefe da área: 3× XP e baú garantido", () => {
+    ready(A);
+    hero(A, { level: 12, ...strong });
+    setRandom(() => 0.01);
+    const result = hunt(G, A, T, "floresta");
+    assert.equal(result.boss, true);
+    assert.equal(result.outcome, "VICTORY");
+    assert.equal(result.monster.name, "Rei Cogumelo");
+    assert.equal(result.xp, Math.round((15 + 4 * 4) * BOSS_XP_MULT));
+    assert.ok(result.chest);
+  });
+
+  it("lugar de trabalho melhor dá mais XP e fica lembrado", () => {
+    ready(A);
+    hero(A, { level: 12 });
+    const forge = work(G, A, T, "forja");
+    assert.equal(forge.place.id, "forja");
+    assert.equal(forge.xp, 55);
+    const again = work(G, A, T + COOLDOWNS.trabalhar);
+    assert.equal(again.place.id, "forja");
+    const mine = work(G, A, T + 2 * COOLDOWNS.trabalhar, "mina");
+    assert.equal(mine.xp, 10);
+  });
+
+  it("subir de nível avisa as áreas e lugares liberados", () => {
+    assert.deepEqual(unlockedBetween(5, 6).zones.map((z) => z.id), ["proibida"]);
+    assert.deepEqual(unlockedBetween(3, 4).places.map((w) => w.id), ["lavoura"]);
+    ready(A);
+    hero(A, { level: 2, xp: xpToNext(2) - 1 });
+    const result = hunt(G, A, T);
+    assert.equal(result.outcome, "VICTORY");
+    assert.equal(result.level, 3);
+    assert.deepEqual(result.unlocked.zones.map((z) => z.id), ["caverna"]);
   });
 });
