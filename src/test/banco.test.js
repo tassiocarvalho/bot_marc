@@ -6,12 +6,19 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   BANCO_FLOOR,
   LOTTERY_FEES,
+  LOTTERY_MAX_PICKS,
+  LOTTERY_MIN_PICKS,
+  LOTTERY_POOL,
   __forceDraw,
   depositBanco,
   enterLottery,
   getBanco,
+  lotteryHistory,
+  lotteryRanking,
   lotteryStatus,
   parsePicks,
+  potentialPrizes,
+  randomPicks,
   setBancoFile,
 } from "../services/banco.js";
 import { addGold, getGold, setGoldFile } from "../services/gold.js";
@@ -161,5 +168,67 @@ describe("banco: loteria (sorteio e divisão)", () => {
     assert.equal(status.resolved.winners.length, 0);
     assert.equal(getGold(G, A), 0);
     assert.equal(getBanco(G), BANCO_FLOOR + LOTTERY_FEES[6] + 1000); // 21100
+  });
+});
+
+describe("banco: histórico e ranking", () => {
+  const DAY3 = DAY2 + 24 * 60 * 60 * 1000;
+
+  it("guarda os sorteios no histórico, mais recentes primeiro", () => {
+    // Rodada 1 (DIA1): A acerta os 6 (jackpot).
+    __forceDraw([1, 2, 3, 4, 5, 6]);
+    addGold(G, A, LOTTERY_FEES[6]);
+    enterLottery(G, A, ["1", "2", "3", "4", "5", "6"], DAY1);
+
+    // Rodada 2 (DIA2): abre ao jogar depois de fechar a 1ª; B acerta 5.
+    __forceDraw([1, 2, 3, 4, 5, 6]);
+    addGold(G, B, LOTTERY_FEES[6]);
+    enterLottery(G, B, ["1", "2", "3", "4", "5", "7"], DAY2);
+
+    // No DIA3 fecha a rodada 2 e consulta o histórico.
+    const { history } = lotteryHistory(G, DAY3);
+    assert.equal(history.length, 2);
+    // Mais recente (dia 2) primeiro, dia 1 depois.
+    assert.ok(history[0].day > history[1].day);
+    assert.equal(history[1].winners[0].player, A);
+    assert.equal(history[1].winners[0].hits, 6);
+    assert.equal(history[0].winners[0].player, B);
+    assert.equal(history[0].winners[0].hits, 5);
+  });
+
+  it("ranking soma o gold ganho e ordena do maior pro menor", () => {
+    __forceDraw([1, 2, 3, 4, 5, 6]);
+    addGold(G, A, LOTTERY_FEES[6]);
+    enterLottery(G, A, ["1", "2", "3", "4", "5", "6"], DAY1); // jackpot dia 1
+
+    __forceDraw([1, 2, 3, 4, 5, 6]);
+    addGold(G, B, LOTTERY_FEES[6]);
+    enterLottery(G, B, ["1", "2", "3", "4", "5", "7"], DAY2); // 5 acertos dia 2
+
+    const { ranking } = lotteryRanking(G, DAY3);
+    assert.equal(ranking.length, 2);
+    assert.equal(ranking[0].player, A); // jackpot rendeu mais
+    assert.equal(ranking[0].best, 6);
+    assert.equal(ranking[0].wins, 1);
+    assert.ok(ranking[0].gold > ranking[1].gold);
+    assert.equal(ranking[1].player, B);
+    assert.equal(ranking[1].best, 5);
+  });
+
+  it("surpresinha gera de 6 a 8 números distintos no range", () => {
+    for (const asked of [undefined, 6, 7, 8, 99, 0]) {
+      const picks = randomPicks(asked);
+      assert.ok(picks.length >= LOTTERY_MIN_PICKS && picks.length <= LOTTERY_MAX_PICKS);
+      assert.equal(new Set(picks).size, picks.length); // distintos
+      assert.ok(picks.every((n) => n >= 1 && n <= LOTTERY_POOL));
+      assert.ok(parsePicks(picks.map(String))); // é um palpite válido
+    }
+  });
+
+  it("prêmio potencial: 6=tudo, 5=30%, 4=10%", () => {
+    const p = potentialPrizes(20000);
+    assert.equal(p[6], 20000);
+    assert.equal(p[5], 6000);
+    assert.equal(p[4], 2000);
   });
 });

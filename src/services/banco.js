@@ -49,6 +49,8 @@ export const LOTTERY_MAX_PICKS = 8; // ...e no máximo 8 (mais chance, mais caro
 export const LOTTERY_FEES = { 6: 100, 7: 400, 8: 1000 };
 /** Acertos → fração do banco que aquele nível paga (6 = tudo). */
 export const LOTTERY_TIERS = { 6: 1, 5: 0.3, 4: 0.1 };
+/** Quantos sorteios ficam guardados no histórico do grupo. */
+export const HISTORY_MAX = 10;
 
 // Seam de teste: força os números da PRÓXIMA rodada aberta.
 let forcedDraw = null;
@@ -78,13 +80,24 @@ function writeAll(data) {
 
 function getGroup(all, groupId) {
   if (!all[groupId]) {
-    all[groupId] = { balance: BANCO_FLOOR, round: null, lastResult: null };
+    all[groupId] = {
+      balance: BANCO_FLOOR,
+      round: null,
+      lastResult: null,
+      history: [],
+      stats: {},
+    };
   }
   if (typeof all[groupId].balance !== "number") {
     all[groupId].balance = BANCO_FLOOR;
   }
   if (all[groupId].balance < BANCO_FLOOR) {
     all[groupId].balance = BANCO_FLOOR;
+  }
+  // Grupos criados antes do histórico/ranking não têm esses campos.
+  if (!Array.isArray(all[groupId].history)) all[groupId].history = [];
+  if (!all[groupId].stats || typeof all[groupId].stats !== "object") {
+    all[groupId].stats = {};
   }
   return all[groupId];
 }
@@ -216,20 +229,52 @@ function resolveIfDue(group, groupId, now) {
     totalPaid: paid,
   };
 
+  // Histórico (os HISTORY_MAX mais recentes primeiro) e ranking acumulado.
+  group.history = [result, ...(group.history || [])].slice(0, HISTORY_MAX);
+  for (const w of winners) {
+    const stat = (group.stats[w.player] ??= { wins: 0, gold: 0, best: 0 });
+    stat.wins += 1;
+    stat.gold += w.prize;
+    stat.best = Math.max(stat.best, w.hits);
+  }
+
   group.round = null;
   group.lastResult = result;
   return result;
+}
+
+/** Carrega o grupo já fechando a rodada vencida (e persistindo), se houver. */
+function loadResolved(groupId, now) {
+  const all = readAll();
+  const group = getGroup(all, groupId);
+  const resolved = resolveIfDue(group, groupId, now);
+  if (resolved) writeAll(all);
+  return { group, resolved };
+}
+
+/** Quanto o banco pagaria HOJE em cada nível de acerto (6/5/4). */
+export function potentialPrizes(balance) {
+  return {
+    6: balance,
+    5: Math.floor(balance * LOTTERY_TIERS[5]),
+    4: Math.floor(balance * LOTTERY_TIERS[4]),
+  };
+}
+
+/** Palpite aleatório ("surpresinha") de `count` números (6..8). */
+export function randomPicks(count = LOTTERY_MIN_PICKS) {
+  const n = Math.min(
+    LOTTERY_MAX_PICKS,
+    Math.max(LOTTERY_MIN_PICKS, Math.floor(Number(count)) || LOTTERY_MIN_PICKS),
+  );
+  return drawNumbers(n, LOTTERY_POOL);
 }
 
 /**
  * Situação da loteria pra mostrar (também fecha a rodada vencida, se houver).
  */
 export function lotteryStatus(groupId, player, now = Date.now()) {
-  const all = readAll();
-  const group = getGroup(all, groupId);
-  const resolved = resolveIfDue(group, groupId, now);
-  if (resolved) writeAll(all);
-
+  const { group, resolved } = loadResolved(groupId, now);
   const round = group.round;
   return {
     balance: group.balance,
@@ -240,7 +285,34 @@ export function lotteryStatus(groupId, player, now = Date.now()) {
     ticketCount: round ? Object.keys(round.tickets).length : 0,
     resolved,
     lastResult: group.lastResult || null,
+    prizes: potentialPrizes(group.balance),
   };
+}
+
+/** Os últimos sorteios do grupo (mais recentes primeiro). */
+export function lotteryHistory(groupId, now = Date.now(), limit = HISTORY_MAX) {
+  const { group, resolved } = loadResolved(groupId, now);
+  return {
+    balance: group.balance,
+    history: (group.history || []).slice(0, limit),
+    resolved,
+  };
+}
+
+/** Ranking de sortudos: quem mais ganhou gold na loteria (acumulado). */
+export function lotteryRanking(groupId, now = Date.now(), limit = 10) {
+  const { group, resolved } = loadResolved(groupId, now);
+  const ranking = Object.entries(group.stats || {})
+    .map(([player, stat]) => ({
+      player,
+      wins: stat.wins || 0,
+      gold: stat.gold || 0,
+      best: stat.best || 0,
+    }))
+    .filter((entry) => entry.gold > 0 || entry.wins > 0)
+    .sort((a, b) => b.gold - a.gold || b.wins - a.wins)
+    .slice(0, limit);
+  return { balance: group.balance, ranking, resolved };
 }
 
 /**
