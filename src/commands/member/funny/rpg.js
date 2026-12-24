@@ -140,6 +140,7 @@ function helpCombat(p) {
 ❤️ *Vida (HP)*
 • Começa em 115 e cresce +15 por nível
 • Volta sozinha: *20% do máximo a cada 30 min*
+• 💤 Com seu pet dormindo no *${p}pet*, volta *2× mais rápido*
 • Abaixo de ${Math.round(MIN_HP_TO_FIGHT * 100)}% você não caça nem ataca
 • Poções curam na hora: *${p}r usar pocao*
 
@@ -214,10 +215,15 @@ O pet que você adotou no *${p}pet* é seu parceiro de batalha!
 • 🗡️ +2 ATK por nível do pet
 • 🛡️ +1 DEF por nível do pet
 • Ex.: pet Nv10 = *+20 ATK e +10 DEF*
+• Vale sempre o nível *atual* do pet: subiu no *${p}pet*, subiu aqui na hora.
 
 😿 *Pet mal cuidado rende metade*
-Se ele estiver com fome, sono, sujo ou triste, o bônus cai pela metade.
-Cuide dele: *${p}pet comer*, *${p}pet brincar*, *${p}pet dormir*...
+Se ele estiver com fome, cansado, sujo ou triste, o bônus cai pela metade.
+Cuide dele: *${p}pet comer*, *${p}pet brincar*, *${p}pet banho*...
+
+💤 *Sono reparador*
+Pôr o pet pra dormir (*${p}pet dormir*) *não* tira bônus nenhum.
+E enquanto ele dorme, seu ❤️ HP volta *2× mais rápido*. Boa hora pra se recuperar de um duelo!
 
 🎨 *Figurinha de herói*
 Seu pet aparece vestindo sua armadura e segurando sua arma.
@@ -343,7 +349,12 @@ function fichaText(hero, playerId, now, p) {
   let petLine = `🐾 Sem pet — adote no *${p}pet* para ganhar bônus`;
   if (stats.pet.pet) {
     const sp = SPECIES[stats.pet.pet.especie];
-    petLine = `🐾 ${sp?.emoji || ""} ${stats.pet.pet.nome} Nv.${stats.pet.pet.nivel} (+${stats.pet.atk}🗡️ +${stats.pet.def}🛡️)${stats.pet.weak ? " 😿 rendendo metade" : ""}`;
+    const NEED_LABEL = { fome: "com fome", sono: "cansado", sujo: "sujo", triste: "triste" };
+    petLine = `🐾 ${sp?.emoji || ""} ${stats.pet.pet.nome} Nv.${stats.pet.pet.nivel} (+${stats.pet.atk}🗡️ +${stats.pet.def}🛡️)`;
+    if (stats.pet.weak) petLine += `\n   😿 ${NEED_LABEL[stats.pet.need] || "precisando de você"}: rendendo metade`;
+    if (stats.pet.sleeping) {
+      petLine += `\n   💤 Sono reparador: seu ❤️ volta 2× mais rápido (mais ${formatWait(stats.pet.sleepUntil - now)})`;
+    }
   }
 
   const buffs = [];

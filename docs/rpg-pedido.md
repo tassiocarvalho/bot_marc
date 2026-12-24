@@ -22,7 +22,7 @@ O documento original continua como visão de produto; **este arquivo descreve o 
 - Cada operação é síncrona (lê, valida, grava sem `await` no meio): não há mistura de operações no Node.
 - **Tudo dentro de `/r`**: nada de comandos soltos que possam colidir com outros.
 - **Não duplica** o que já existe: proteção contra duelo é o `/escudo`/`/escudodivino`; diária é o `/diario`; ranking de gold é o `/rankgold`.
-- **O pet do `/pet` é o mascote de combate**: +2 ATK e +1 DEF por nível; metade se estiver com fome, sono, sujo ou triste.
+- **O pet do `/pet` é o mascote de combate**: +2 ATK e +1 DEF por nível, sempre pelo nível atual dele; metade se estiver com fome, cansado (energia baixa e acordado), sujo ou triste. Dormir pelo `/pet dormir` não corta o bônus.
 - **Valores calibrados para a economia real** (presente diário 20–120, escudo 200, teto de roubo 500).
 - **RPG desligado por padrão**; admin liga com `/r ligar`. Desligar não apaga nada.
 
@@ -52,7 +52,7 @@ O documento original continua como visão de produto; **este arquivo descreve o 
 
 ## Regras principais
 
-- HP: `100 + 15×nível` (+ armadura); regenera 20% do máximo a cada 30 min; abaixo de 10% não luta.
+- HP: `100 + 15×nível` (+ armadura); regenera 20% do máximo a cada 30 min (2× enquanto o pet dorme no `/pet`, o "sono reparador"); abaixo de 10% não luta.
 - XP para subir: `100 × nível^1,5`; subir de nível enche o HP. Nível máximo 50.
 - Golpe: `ATK×(0,85–1,15) − DEF×(0,85–1,15)×0,6`, mínimo 1. Arco: crítico 5% (×1,5). Cajado: 10% do ATK como dano mágico. Lâmina: ignora 10% da DEF. Armadura de Dragão: −25% no crítico recebido.
 - Caçada: até 8 rodadas; vitória dá `min(40, 5–12 + nível)` gold e `15 + 4×nível` XP; 5% de baú (consumível). Derrota só tira HP.

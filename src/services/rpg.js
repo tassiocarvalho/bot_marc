@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { addGold, getGold, hasShield, spendGold } from "./gold.js";
-import { loadPet, moodOf } from "./pet.js";
+import { isSleeping, loadPet, moodOf, needOf } from "./pet.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -63,6 +63,8 @@ export const CHEST_CHANCE = 0.05;
 /** HP volta 20% do máximo a cada 30 min. */
 export const HP_REGEN_FRACTION = 0.2;
 export const HP_REGEN_PERIOD = 30 * MINUTE;
+/** Sono reparador: enquanto o pet dorme no /pet, o HP do herói volta 2× mais rápido. */
+export const SLEEP_REGEN_MULT = 2;
 /** Abaixo disso não dá para caçar nem atacar. */
 export const MIN_HP_TO_FIGHT = 0.1;
 
@@ -383,10 +385,36 @@ export function maxHpOf(hero) {
   return 100 + 15 * hero.level + (armor?.hp || 0);
 }
 
+/** Janela [inicio, fim] do último sono do pet do dono do herói, ou null. */
+function petSleepWindow(hero, now) {
+  if (!hero.grupo || !hero.jogador) return null;
+  let pet;
+  try {
+    pet = loadPet(hero.grupo, hero.jogador, now);
+  } catch {
+    return null;
+  }
+  if (!pet) return null;
+  if (pet.ultimoSono?.inicio && pet.ultimoSono?.fim) return pet.ultimoSono;
+  // Pet posto pra dormir antes desta versão: só se sabe quando acorda.
+  if (pet.dormindoAte && isSleeping(pet, now)) return { inicio: 0, fim: pet.dormindoAte };
+  return null;
+}
+
+/** Quanto de [from, to] o pet passou dormindo. */
+function sleptBetween(window, from, to) {
+  if (!window) return 0;
+  return Math.max(0, Math.min(to, window.fim) - Math.max(from, window.inicio));
+}
+
 function applyRegen(hero, now) {
   const max = maxHpOf(hero);
-  const elapsed = Math.max(0, now - (hero.hpAt || now));
-  const regen = (elapsed / HP_REGEN_PERIOD) * HP_REGEN_FRACTION * max;
+  const from = hero.hpAt || now;
+  const elapsed = Math.max(0, now - from);
+  // Tempo com o pet dormindo conta em dobro (sono reparador).
+  const slept = elapsed > 0 ? sleptBetween(petSleepWindow(hero, now), from, now) : 0;
+  const effective = elapsed + slept * (SLEEP_REGEN_MULT - 1);
+  const regen = (effective / HP_REGEN_PERIOD) * HP_REGEN_FRACTION * max;
   hero.hp = Math.min(max, (hero.hp ?? max) + regen);
   hero.hpAt = now;
   return hero;
@@ -402,17 +430,26 @@ function ensureDaily(hero, now) {
 
 const buffActive = (hero, buff, now) => (hero.buffs?.[buff] || 0) > now;
 
-/** Bônus do pet do /pet: Nv×2 ATK e Nv DEF; metade se ele não estiver bem. */
+/**
+ * Bônus do pet do /pet: sempre o nível atual dele, Nv×2 ATK e Nv DEF.
+ * Metade se ele tiver uma necessidade (fome, cansaço, sujo, triste).
+ * Dormir não corta nada: pet dormindo é "sono reparador" (HP 2× mais rápido).
+ */
 export function petBonus(groupId, playerId, now = Date.now()) {
   const pet = loadPet(groupId, playerId, now);
-  if (!pet) return { pet: null, atk: 0, def: 0, weak: false };
+  if (!pet) return { pet: null, atk: 0, def: 0, weak: false, sleeping: false, need: null };
   const mood = moodOf(pet, now);
-  const weak = ["fome", "sono", "sujo", "triste"].includes(mood);
+  const need = needOf(pet, now);
+  const weak = Boolean(need);
+  const sleeping = isSleeping(pet, now);
   const factor = weak ? 0.5 : 1;
   return {
     pet,
     mood,
+    need,
     weak,
+    sleeping,
+    sleepUntil: sleeping ? pet.dormindoAte : null,
     atk: Math.floor(pet.nivel * 2 * factor),
     def: Math.floor(pet.nivel * factor),
   };
@@ -544,7 +581,7 @@ export function hunt(groupId, playerId, now = Date.now()) {
 
   const stats = statsOf(hero, now);
   if (stats.hp < stats.maxHp * MIN_HP_TO_FIGHT) {
-    return { outcome: "TOO_WEAK", hp: stats.hp, maxHp: stats.maxHp, regenMs: msToFightHp(hero) };
+    return { outcome: "TOO_WEAK", hp: stats.hp, maxHp: stats.maxHp, regenMs: msToFightHp(hero, now) };
   }
 
   const options = MONSTERS.filter((m) => hero.level >= m.min && hero.level <= m.max);
@@ -637,11 +674,16 @@ export function work(groupId, playerId, now = Date.now()) {
 }
 
 /** Quanto tempo até o HP voltar ao mínimo para lutar. */
-function msToFightHp(hero) {
+function msToFightHp(hero, now = Date.now()) {
   const max = maxHpOf(hero);
   const missing = max * MIN_HP_TO_FIGHT - hero.hp;
   if (missing <= 0) return 0;
-  return Math.ceil((missing / (max * HP_REGEN_FRACTION)) * HP_REGEN_PERIOD);
+  const normal = (missing / (max * HP_REGEN_FRACTION)) * HP_REGEN_PERIOD;
+  // Se o pet está dormindo agora, esse trecho rende em dobro.
+  const window = petSleepWindow(hero, now);
+  const sleepLeft = window ? Math.max(0, window.fim - Math.max(now, window.inicio)) : 0;
+  if (sleepLeft * SLEEP_REGEN_MULT >= normal) return Math.ceil(normal / SLEEP_REGEN_MULT);
+  return Math.ceil(normal - sleepLeft * (SLEEP_REGEN_MULT - 1));
 }
 
 /** /r atacar @alguém — duelo PvP valendo gold e XP. */
@@ -659,7 +701,7 @@ export function attack(groupId, attackerId, targetId, now = Date.now()) {
 
   const aStats = statsOf(hero, now);
   if (aStats.hp < aStats.maxHp * MIN_HP_TO_FIGHT) {
-    return { outcome: "TOO_WEAK", hp: aStats.hp, maxHp: aStats.maxHp, regenMs: msToFightHp(hero) };
+    return { outcome: "TOO_WEAK", hp: aStats.hp, maxHp: aStats.maxHp, regenMs: msToFightHp(hero, now) };
   }
 
   if (target.novato && target.level <= NOVICE_MAX_LEVEL) {

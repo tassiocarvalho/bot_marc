@@ -246,15 +246,26 @@ export function isSleeping(pet, now = Date.now()) {
 /** Figurinha de quem está dormindo é sempre de sono, mesmo em comandos que não o acordam. */
 const moodWhileAwake = (pet, now, mood) => (isSleeping(pet, now) ? "sono" : mood);
 
+/**
+ * Necessidade real do pet (fome, cansaço, sujeira, tristeza) ou null.
+ * Dormir não é necessidade: pet dormindo só conta como "sono" se a energia
+ * estiver baixa e ele estiver acordado.
+ */
+export function needOf(pet, now = Date.now()) {
+  const s = pet.status;
+  if (s.fome < 30) return "fome";
+  if (!isSleeping(pet, now) && s.energia < 20) return "sono";
+  if (s.limpeza < 30) return "sujo";
+  if (s.felicidade < 35) return "triste";
+  return null;
+}
+
 /** Humor que define a figurinha de status. */
 export function moodOf(pet, now = Date.now()) {
   if (isSleeping(pet, now)) return "sono";
-  const s = pet.status;
-  if (s.fome < 30) return "fome";
-  if (s.energia < 20) return "sono";
-  if (s.limpeza < 30) return "sujo";
-  if (s.felicidade < 35) return "triste";
-  if (STAT_KEYS.every((key) => s[key] >= 80)) return "amor";
+  const need = needOf(pet, now);
+  if (need) return need;
+  if (STAT_KEYS.every((key) => pet.status[key] >= 80)) return "amor";
   return "feliz";
 }
 
@@ -475,6 +486,8 @@ export function doAction(groupId, ownerId, action, now = Date.now()) {
       // Dorme só o que precisa: acorda quando a energia enche.
       const sleepTime = ((100 - s.energia) / SLEEP_RECOVERY_PER_HOUR) * HOUR;
       pet.dormindoAte = now + sleepTime;
+      // Guarda a janela do sono: o /rpg usa para o "sono reparador" do herói.
+      pet.ultimoSono = { inicio: now, fim: pet.dormindoAte };
       text = `😴 ${name} deitou na caminha... Zzz\nAcorda sozinho em ${formatWait(sleepTime)} com a energia cheia.`;
       break;
     }

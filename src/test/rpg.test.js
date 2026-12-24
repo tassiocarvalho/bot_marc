@@ -268,6 +268,61 @@ describe("rpg: loja, mochila e pet", () => {
     assert.deepEqual([weak.atk, weak.def], [10, 5]);
   });
 
+  it("pet dormindo mantém o bônus cheio; fome continua cortando", () => {
+    ready(A);
+    const pet = loadPet(G, A, T);
+    pet.nivel = 10;
+    pet.status.energia = 5;
+    savePet(pet);
+    // Acordado e sem energia: cansado, rende metade.
+    assert.equal(petBonus(G, A, T).need, "sono");
+    assert.equal(petBonus(G, A, T).atk, 10);
+    // Posto pra dormir: bônus cheio e marcado como dormindo.
+    pet.dormindoAte = T + 2 * HOUR;
+    pet.ultimoSono = { inicio: T, fim: T + 2 * HOUR };
+    savePet(pet);
+    const asleep = petBonus(G, A, T + MIN);
+    assert.equal(asleep.sleeping, true);
+    assert.equal(asleep.weak, false);
+    assert.deepEqual([asleep.atk, asleep.def], [20, 10]);
+    // Dormindo mas com fome: a fome ainda corta.
+    pet.status.fome = 5;
+    savePet(pet);
+    const hungry = petBonus(G, A, T + MIN);
+    assert.equal(hungry.need, "fome");
+    assert.equal(hungry.atk, 10);
+  });
+
+  it("sono reparador: HP volta 2× mais rápido só enquanto o pet dorme", () => {
+    ready(A);
+    ready(B);
+    const max = statsOf(hero(A), T).maxHp;
+    hero(A, { hp: 0, hpAt: T });
+    hero(B, { hp: 0, hpAt: T });
+    const pet = loadPet(G, A, T);
+    pet.dormindoAte = T + 30 * MIN;
+    pet.ultimoSono = { inicio: T, fim: T + 30 * MIN };
+    savePet(pet);
+    // 1 h depois: 30 min dormindo (conta 2×) + 30 min acordado = 60% do máximo.
+    assert.equal(Math.round(loadHero(G, A, T + HOUR).hp), Math.round(max * 0.6));
+    // Sem pet dormindo: 40%.
+    assert.equal(Math.round(loadHero(G, B, T + HOUR).hp), Math.round(max * 0.4));
+  });
+
+  it("tempo de espera para lutar cai pela metade com o pet dormindo", () => {
+    ready(A);
+    hero(A, { hp: 0, hpAt: T });
+    const awake = hunt(G, A, T);
+    assert.equal(awake.outcome, "TOO_WEAK");
+    const pet = loadPet(G, A, T);
+    pet.dormindoAte = T + 4 * HOUR;
+    pet.ultimoSono = { inicio: T, fim: T + 4 * HOUR };
+    savePet(pet);
+    const asleep = hunt(G, A, T);
+    assert.equal(asleep.outcome, "TOO_WEAK");
+    assert.equal(asleep.regenMs, Math.ceil(awake.regenMs / 2));
+  });
+
   it("ranking ordena por poder", () => {
     ready(A);
     ready(B);
