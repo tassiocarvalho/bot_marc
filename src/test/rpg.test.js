@@ -1,0 +1,344 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, it } from "node:test";
+import { addGold, buyShield, getGold, setGoldFile } from "../services/gold.js";
+import { adoptPet, loadPet, savePet, setPetsDir } from "../services/pet.js";
+import {
+  COOLDOWNS,
+  JOIN_MIN_GOLD,
+  NO_ROD,
+  PVE_GOLD_CAP,
+  RARITIES,
+  RODS,
+  WEAPONS,
+  attack,
+  buy,
+  eligibility,
+  equip,
+  getOrCreateHero,
+  getRanking,
+  hasHero,
+  hunt,
+  loadHero,
+  petBonus,
+  rarityOdds,
+  rollFishingTreasure,
+  saveHero,
+  sell,
+  setRandom,
+  setRpgDir,
+  statsOf,
+  useItem,
+  work,
+  xpToNext,
+} from "../services/rpg.js";
+import { renderHeroSticker, visualHash } from "../services/rpg-art.js";
+
+const G = "120363000000000000@g.us";
+const A = "111@lid";
+const B = "222@lid";
+const C = "333@lid";
+const MIN = 60 * 1000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+// Meio-dia em Brasília: o "dia" do jogo é estável.
+const T = new Date("2026-06-02T15:00:00Z").getTime();
+
+let tmp;
+
+/** Jogador apto: pet adotado + gold. */
+function ready(player, gold = 1000) {
+  adoptPet({ groupId: G, ownerId: player, species: "gato", name: "Mingau", color: "laranja", now: T });
+  addGold(G, player, gold);
+}
+
+/** Cria a ficha e ajusta campos à mão. */
+function hero(player, changes = {}) {
+  const { hero: h } = getOrCreateHero(G, player, T);
+  Object.assign(h, changes);
+  saveHero(h);
+  return h;
+}
+
+beforeEach(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rpg-"));
+  setGoldFile(path.join(tmp, "gold.json"));
+  setPetsDir(path.join(tmp, "pets"));
+  setRpgDir(path.join(tmp, "rpg"));
+  setRandom(() => 0.5);
+});
+
+afterEach(() => {
+  setRandom(null);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe("rpg: entrada", () => {
+  it("sem pet e sem gold não entra", () => {
+    const check = eligibility(G, A, T);
+    assert.equal(check.ok, false);
+    assert.equal(check.hasPet, false);
+    const result = hunt(G, A, T);
+    assert.equal(result.outcome, "NOT_ELIGIBLE");
+    assert.equal(hasHero(G, A), false);
+  });
+
+  it("com pet mas pouco gold não entra; com o mínimo entra e o gold não é cobrado", () => {
+    adoptPet({ groupId: G, ownerId: A, species: "gato", name: "Mingau", color: "laranja", now: T });
+    addGold(G, A, JOIN_MIN_GOLD - 1);
+    assert.equal(getOrCreateHero(G, A, T).hero, null);
+
+    addGold(G, A, 1);
+    const { hero: h, created } = getOrCreateHero(G, A, T);
+    assert.ok(h);
+    assert.equal(created, true);
+    assert.equal(getGold(G, A), JOIN_MIN_GOLD);
+  });
+
+  it("quem já joga continua jogando mesmo se o gold cair", () => {
+    ready(A, JOIN_MIN_GOLD);
+    hero(A);
+    addGold(G, A, -JOIN_MIN_GOLD);
+    assert.equal(work(G, A, T).outcome, "OK");
+  });
+});
+
+describe("rpg: caçada e trabalho", () => {
+  it("caçada vence, dá gold e XP, e respeita o tempo de espera", () => {
+    ready(A);
+    const before = getGold(G, A);
+    const result = hunt(G, A, T);
+    assert.equal(result.outcome, "VICTORY");
+    assert.ok(result.gold > 0);
+    assert.equal(getGold(G, A), before + result.gold);
+    assert.equal(hunt(G, A, T + MIN).outcome, "COOLDOWN");
+    assert.notEqual(hunt(G, A, T + COOLDOWNS.cacar).outcome, "COOLDOWN");
+  });
+
+  it("teto diário de gold em PvE", () => {
+    ready(A);
+    // Começa o dia perto do teto: o turno seguinte só pode render o que falta.
+    hero(A, { daily: { day: "2026-06-02", hunts: 0, pveGold: PVE_GOLD_CAP - 5, lost: 0, startGold: null } });
+    const first = work(G, A, T);
+    assert.equal(first.gold, 5);
+    assert.equal(first.capped, true);
+    assert.equal(work(G, A, T + COOLDOWNS.trabalhar).gold, 0);
+    // No dia seguinte o teto zera.
+    assert.ok(work(G, A, T + DAY).gold > 0);
+  });
+
+  it("fraco demais não caça", () => {
+    ready(A);
+    hero(A, { hp: 1, hpAt: T });
+    assert.equal(hunt(G, A, T).outcome, "TOO_WEAK");
+  });
+
+  it("subir de nível enche o HP", () => {
+    ready(A);
+    hero(A, { xp: xpToNext(1) - 1, hp: 50, hpAt: T });
+    const result = work(G, A, T);
+    assert.equal(result.levelsUp, 1);
+    const h = loadHero(G, A, T);
+    assert.equal(h.level, 2);
+    assert.equal(Math.floor(h.hp), 100 + 15 * 2);
+  });
+});
+
+describe("rpg: duelo", () => {
+  beforeEach(() => {
+    ready(A);
+    ready(B);
+  });
+
+  it("não ataca a si mesmo, novato nem quem não joga", () => {
+    hero(A, { level: 6, novato: false });
+    assert.equal(attack(G, A, A, T).outcome, "SELF");
+    assert.equal(attack(G, A, C, T).outcome, "TARGET_NOT_PLAYING");
+    hero(B, { level: 2 });
+    assert.equal(attack(G, A, B, T).outcome, "TARGET_NOVICE");
+  });
+
+  it("bloqueia diferença de nível e escudo", () => {
+    hero(A, { level: 12, novato: false });
+    hero(B, { level: 5, novato: false });
+    assert.equal(attack(G, A, B, T).outcome, "LEVEL_GAP");
+
+    hero(B, { level: 10 });
+    buyShield(G, B, T);
+    assert.equal(attack(G, A, B, T).outcome, "TARGET_SHIELDED");
+  });
+
+  it("vencedor leva até 3% (máx. 150) e há limite de 3 duelos no mesmo alvo", () => {
+    hero(A, { level: 10, novato: false, weapon: "arco", armor: "aco" });
+    hero(B, { level: 8, novato: false });
+    const bBefore = getGold(G, B);
+
+    const first = attack(G, A, B, T);
+    assert.equal(first.outcome, "WIN");
+    assert.ok(first.stolen <= Math.min(Math.floor(bBefore * 0.03), 150));
+    assert.equal(getGold(G, B), bBefore - first.stolen);
+
+    // Recupera o HP do alvo entre os duelos para testar só o limite.
+    for (let i = 1; i < 3; i++) {
+      hero(B, { hp: 500, hpAt: T + i * COOLDOWNS.atacar });
+      attack(G, A, B, T + i * COOLDOWNS.atacar);
+    }
+    hero(B, { hp: 500, hpAt: T + 3 * COOLDOWNS.atacar });
+    assert.equal(attack(G, A, B, T + 3 * COOLDOWNS.atacar).outcome, "TARGET_LIMIT");
+    assert.notEqual(attack(G, A, B, T + DAY + 1).outcome, "TARGET_LIMIT");
+  });
+
+  it("ninguém perde mais de 25% do gold por dia e ganha imunidade", () => {
+    addGold(G, B, 9000); // 10.000 no total
+    hero(A, { level: 10, novato: false, weapon: "lamina", armor: "dragao" });
+    hero(B, { level: 9, novato: false });
+    const start = getGold(G, B);
+
+    let lost = 0;
+    for (let i = 0; i < 40; i++) {
+      const now = T + i * COOLDOWNS.atacar;
+      hero(B, { hp: 1000, hpAt: now, protectedUntil: loadHero(G, B, now).protectedUntil });
+      hero(A, { attackLog: [], hp: 1000, hpAt: now });
+      const result = attack(G, A, B, now);
+      if (result.outcome === "TARGET_PROTECTED") break;
+      lost += result.stolen || 0;
+    }
+    assert.ok(lost <= Math.floor(start * 0.25));
+    assert.ok(loadHero(G, B, T).protectedUntil > T);
+  });
+});
+
+describe("rpg: loja, mochila e pet", () => {
+  it("compra equipa, cobra, e respeita nível e saldo", () => {
+    ready(A, 700);
+    hero(A);
+    const before = getGold(G, A);
+    assert.equal(buy(G, A, "adaga", 1, T).outcome, "BOUGHT");
+    assert.equal(getGold(G, A), before - WEAPONS.adaga.price);
+    assert.equal(loadHero(G, A, T).weapon, "adaga");
+    assert.equal(buy(G, A, "adaga", 1, T).outcome, "ALREADY_OWNED");
+    assert.equal(buy(G, A, "espada", 1, T).outcome, "LOW_LEVEL");
+    assert.equal(buy(G, A, "pocao maior", 20, T).outcome, "NO_GOLD");
+    assert.equal(buy(G, A, "nada disso", 1, T).outcome, "UNKNOWN");
+    assert.equal(buy(G, A, "perola", 1, T).outcome, "NOT_FOR_SALE");
+  });
+
+  it("poção cura e não é gasta com HP cheio", () => {
+    ready(A);
+    hero(A);
+    buy(G, A, "pocao", 2, T);
+    assert.equal(useItem(G, A, "pocao", T).outcome, "FULL_HP");
+    hero(A, { hp: 10, hpAt: T });
+    const used = useItem(G, A, "Poção Menor", T);
+    assert.equal(used.outcome, "USED");
+    assert.equal(used.hp, 60);
+    assert.equal(used.left, 1);
+  });
+
+  it("elixir aumenta o ATK por 30 min", () => {
+    ready(A);
+    hero(A);
+    const atk = statsOf(loadHero(G, A, T), T).atk;
+    buy(G, A, "elixir", 1, T);
+    useItem(G, A, "elixir", T);
+    assert.ok(statsOf(loadHero(G, A, T), T).atk > atk);
+    assert.equal(statsOf(loadHero(G, A, T + 31 * MIN), T + 31 * MIN).atk, atk);
+  });
+
+  it("equipar só o que tem", () => {
+    ready(A);
+    hero(A);
+    assert.equal(equip(G, A, "couro", T).outcome, "NOT_OWNED");
+    buy(G, A, "couro", 1, T);
+    assert.equal(equip(G, A, "couro", T).outcome, "EQUIPPED");
+  });
+
+  it("pet triste rende metade do bônus", () => {
+    ready(A);
+    const pet = loadPet(G, A, T);
+    pet.nivel = 10;
+    savePet(pet);
+    assert.deepEqual([petBonus(G, A, T).atk, petBonus(G, A, T).def], [20, 10]);
+    pet.status.felicidade = 5;
+    savePet(pet);
+    const weak = petBonus(G, A, T);
+    assert.equal(weak.weak, true);
+    assert.deepEqual([weak.atk, weak.def], [10, 5]);
+  });
+
+  it("ranking ordena por poder", () => {
+    ready(A);
+    ready(B);
+    hero(A, { level: 3 });
+    hero(B, { level: 7 });
+    assert.equal(getRanking(G, T)[0].hero.jogador, B);
+  });
+});
+
+describe("rpg: pesca de tesouros", () => {
+  it("vara melhora a chance e as raridades somam a chance da vara", () => {
+    const none = rarityOdds(null);
+    const best = rarityOdds("lendaria");
+    const sum = (odds) => Object.values(odds).reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(sum(none) - NO_ROD.chance) < 1e-9);
+    assert.ok(Math.abs(sum(best) - RODS.lendaria.chance) < 1e-9);
+    assert.ok(best.lendario > none.lendario * 5);
+    assert.equal(Object.keys(best).length, Object.keys(RARITIES).length);
+  });
+
+  it("só quem joga RPG pesca tesouro; tesouro vai pra mochila e é vendido", () => {
+    setRandom(() => 0); // sempre sorteia tesouro, raridade comum, primeiro da lista
+    assert.equal(rollFishingTreasure(G, A, T), null);
+
+    ready(A);
+    hero(A);
+    const treasure = rollFishingTreasure(G, A, T);
+    assert.ok(treasure);
+    assert.equal(treasure.rarity, "comum");
+    assert.equal(loadHero(G, A, T).tesouros[treasure.id], 1);
+
+    const before = getGold(G, A);
+    const sold = sell(G, A, "tudo", 1, T);
+    assert.equal(sold.outcome, "SOLD");
+    assert.equal(getGold(G, A), before + treasure.sell);
+    assert.equal(sell(G, A, "tudo", 1, T).outcome, "NOTHING");
+    assert.equal(sell(G, A, "adaga", 1, T).outcome, "NOT_SELLABLE");
+  });
+
+  it("varas se compram e equipam como equipamento", () => {
+    ready(A, 5000);
+    hero(A, { level: 12 });
+    assert.equal(buy(G, A, "vara mitica", 1, T).outcome, "BOUGHT");
+    assert.equal(loadHero(G, A, T).rod, "mitica");
+    assert.equal(buy(G, A, "lendaria", 1, T).outcome, "LOW_LEVEL");
+  });
+});
+
+describe("rpg: figurinhas", () => {
+  const options = {
+    pet: { especie: "gato", cor: "laranja", nivel: 10, nome: "Mingau" },
+    weapon: "espada",
+    armor: "malha",
+    shield: false,
+    divine: false,
+    champion: false,
+    pose: "normal",
+    heroLevel: 6,
+  };
+
+  it("hash muda só quando o visual muda", () => {
+    assert.equal(visualHash(options), visualHash({ ...options }));
+    assert.notEqual(visualHash(options), visualHash({ ...options, weapon: "arco" }));
+    assert.notEqual(visualHash(options), visualHash({ ...options, pose: "ataque" }));
+  });
+
+  it("renderiza WebP e reaproveita o cache", async () => {
+    const first = await renderHeroSticker(options);
+    assert.equal(first.cached, false);
+    assert.equal(first.buffer.subarray(8, 12).toString(), "WEBP");
+    const second = await renderHeroSticker(options);
+    assert.equal(second.cached, true);
+  });
+});

@@ -1,0 +1,967 @@
+/**
+ * Motor do RPG do grupo (/rpg ou /r). ⚔️
+ *
+ * Persistência (sobrevive a reinícios), no mesmo padrão do /pet:
+ *   database/rpg/<id-do-grupo>/<id-do-jogador>.json → ficha do jogador
+ *
+ * Regras de integridade:
+ * - todo gold passa por services/gold.js (o RPG nunca escreve gold.json);
+ * - cada operação é síncrona (lê, valida, grava, sem await no meio), então duas
+ *   operações não se misturam no Node;
+ * - a ficha é gravada de forma atômica (arquivo temporário + rename);
+ * - HP regenera com o tempo, calculado na hora da leitura (sem timers).
+ *
+ * O ouro é por grupo, como o resto da economia. O pet do /pet é o mascote de
+ * combate: dá bônus de ATK e DEF (metade se estiver com fome, sono, sujo ou triste).
+ *
+ * @author bot_marc
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { addGold, getGold, hasShield, spendGold } from "./gold.js";
+import { loadPet, moodOf } from "./pet.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+let rpgDir = process.env.RPG_DB_DIR || path.resolve(__dirname, "..", "..", "database", "rpg");
+
+/** Usado nos testes para apontar para uma pasta temporária. */
+export function setRpgDir(dir) {
+  rpgDir = dir;
+}
+
+export const getRpgDir = () => rpgDir;
+
+let random = Math.random;
+
+/** Usado nos testes para deixar o sorteio previsível. */
+export function setRandom(fn) {
+  random = fn || Math.random;
+}
+
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+// ───────────────────────── AJUSTES DO JOGO ─────────────────────────
+export const MAX_LEVEL = 50;
+
+export const COOLDOWNS = {
+  cacar: 5 * MINUTE,
+  trabalhar: 30 * MINUTE,
+  atacar: 10 * MINUTE,
+};
+
+/** Caçadas por dia com recompensa cheia; depois, gold e XP caem 80%. */
+export const HUNTS_FULL_PER_DAY = 30;
+export const HUNT_TIRED_MULT = 0.2;
+/** Teto de gold que o jogador tira de caçar + trabalhar por dia. */
+export const PVE_GOLD_CAP = 300;
+export const CHEST_CHANCE = 0.05;
+
+/** HP volta 20% do máximo a cada 30 min. */
+export const HP_REGEN_FRACTION = 0.2;
+export const HP_REGEN_PERIOD = 30 * MINUTE;
+/** Abaixo disso não dá para caçar nem atacar. */
+export const MIN_HP_TO_FIGHT = 0.1;
+
+// PvP
+export const PVP_STEAL_RATE = 0.03;
+export const PVP_STEAL_CAP = 150;
+export const PVP_XP = 30;
+export const PVP_MAX_LEVEL_GAP = 5;
+export const PVP_MAX_PER_TARGET = 3; // por 24h, contra o mesmo alvo
+export const NOVICE_MAX_LEVEL = 3;
+export const DAILY_LOSS_RATE = 0.25; // perde no máximo 25% do saldo por dia em ataques
+export const LOSS_PROTECTION = 12 * HOUR;
+
+/** Figurinha da ficha: no máximo uma a cada 10 min por jogador. */
+export const STICKER_COOLDOWN = 10 * MINUTE;
+
+// ───────────────────────── CATÁLOGO ─────────────────────────
+export const WEAPONS = {
+  adaga: { id: "adaga", name: "Adaga de Cobre", emoji: "🗡️", level: 1, price: 150, atk: 8 },
+  espada: { id: "espada", name: "Espada de Ferro", emoji: "⚔️", level: 5, price: 600, atk: 22 },
+  arco: { id: "arco", name: "Arco Recurvo", emoji: "🏹", level: 10, price: 1500, atk: 48, crit: 0.05 },
+  cajado: { id: "cajado", name: "Cajado Elemental", emoji: "🪄", level: 15, price: 3500, atk: 75, magic: 0.1 },
+  lamina: { id: "lamina", name: "Lâmina de Dragão", emoji: "🐉", level: 25, price: 8000, atk: 140, pierce: 0.1 },
+};
+
+export const ARMORS = {
+  couro: { id: "couro", name: "Armadura de Couro", emoji: "🧥", level: 1, price: 120, def: 6 },
+  malha: { id: "malha", name: "Cota de Malha", emoji: "⛓️", level: 5, price: 550, def: 18 },
+  aco: { id: "aco", name: "Placas de Aço", emoji: "🛡️", level: 10, price: 1400, def: 40, hp: 50 },
+  manto: { id: "manto", name: "Manto do Vazio", emoji: "🌌", level: 15, price: 3200, def: 65, hp: 100 },
+  dragao: { id: "dragao", name: "Armadura de Dragão", emoji: "🐲", level: 25, price: 7500, def: 120, critResist: 0.25 },
+};
+
+export const ITEMS = {
+  pocao: { id: "pocao", name: "Poção Menor", emoji: "🧪", price: 40, heal: 50, text: "+50 HP na hora" },
+  pocaomaior: { id: "pocaomaior", name: "Poção Maior", emoji: "⚗️", price: 150, heal: 250, text: "+250 HP na hora" },
+  elixir: { id: "elixir", name: "Elixir de Fúria", emoji: "🔥", price: 250, buff: "furia", ms: 30 * MINUTE, text: "+20% ATK por 30 min" },
+  pergaminho: { id: "pergaminho", name: "Pergaminho de Sabedoria", emoji: "📜", price: 400, buff: "sabedoria", ms: HOUR, text: "+50% XP por 1 h" },
+};
+
+export const FURY_ATK_MULT = 1.2;
+export const WISDOM_XP_MULT = 1.5;
+
+// ───────────────────────── ENTRADA NO RPG ─────────────────────────
+/** Para criar a ficha: ter pet adotado no /pet e pelo menos este gold. */
+export const JOIN_MIN_GOLD = 300;
+
+// ───────────────────────── PESCA COM TESOUROS ─────────────────────────
+/**
+ * Varas de pesca. `chance` = chance de vir um tesouro junto com o /peixe;
+ * `luck` multiplica o peso das raridades raro, épico e lendário.
+ */
+export const RODS = {
+  bambu: { id: "bambu", name: "Vara de Bambu", emoji: "🎋", level: 1, price: 200, chance: 0.06, luck: 1.3 },
+  carbono: { id: "carbono", name: "Vara de Carbono", emoji: "🎣", level: 5, price: 800, chance: 0.09, luck: 1.8 },
+  mitica: { id: "mitica", name: "Vara Mítica", emoji: "🔱", level: 12, price: 3000, chance: 0.12, luck: 2.5 },
+  lendaria: { id: "lendaria", name: "Vara Lendária", emoji: "🌟", level: 20, price: 7000, chance: 0.15, luck: 3.5 },
+};
+
+/** Sem vara: chance pequena e sorte normal. */
+export const NO_ROD = { chance: 0.03, luck: 1 };
+
+export const RARITIES = {
+  comum: { label: "Comum", emoji: "⚪", weight: 60, lucky: false },
+  incomum: { label: "Incomum", emoji: "🟢", weight: 25, lucky: false },
+  raro: { label: "Raro", emoji: "🔵", weight: 10, lucky: true },
+  epico: { label: "Épico", emoji: "🟣", weight: 4, lucky: true },
+  lendario: { label: "Lendário", emoji: "🟡", weight: 1, lucky: true },
+};
+
+/**
+ * Tesouros do rio. Os com `sell` são vendidos na loja (/r vender); os com
+ * `item` viram um item usável do RPG (poção, elixir, pergaminho).
+ */
+export const TREASURES = {
+  concha: { id: "concha", name: "Concha Brilhante", emoji: "🐚", rarity: "comum", sell: 8 },
+  escama: { id: "escama", name: "Escama Prateada", emoji: "🪙", rarity: "comum", sell: 10 },
+  garrafa: { id: "garrafa", name: "Garrafa com Mensagem", emoji: "🍾", rarity: "comum", sell: 6 },
+  perola: { id: "perola", name: "Pérola", emoji: "⚪", rarity: "incomum", sell: 30 },
+  ancora: { id: "ancora", name: "Âncora Antiga", emoji: "⚓", rarity: "incomum", sell: 35 },
+  pocao: { id: "pocao", rarity: "incomum", item: "pocao" },
+  bussola: { id: "bussola", name: "Bússola do Capitão", emoji: "🧭", rarity: "raro", sell: 90 },
+  pocaomaior: { id: "pocaomaior", rarity: "raro", item: "pocaomaior" },
+  elixir: { id: "elixir", rarity: "raro", item: "elixir" },
+  coroa: { id: "coroa", name: "Coroa Afundada", emoji: "👑", rarity: "epico", sell: 250 },
+  tridente: { id: "tridente", name: "Tridente Quebrado", emoji: "🔱", rarity: "epico", sell: 300 },
+  pergaminho: { id: "pergaminho", rarity: "epico", item: "pergaminho" },
+  leviata: { id: "leviata", name: "Escama de Leviatã", emoji: "🐉", rarity: "lendario", sell: 800 },
+  kraken: { id: "kraken", name: "Baú do Kraken", emoji: "🧰", rarity: "lendario", sell: 1000 },
+};
+
+/** Só os tesouros de venda (os outros já são itens do catálogo). */
+export const SELLABLES = Object.fromEntries(
+  Object.values(TREASURES)
+    .filter((treasure) => treasure.sell)
+    .map((treasure) => [treasure.id, treasure]),
+);
+
+const ALIASES = {
+  adaga: "adaga", adagadecobre: "adaga",
+  espada: "espada", espadadeferro: "espada",
+  arco: "arco", arcorecurvo: "arco",
+  cajado: "cajado", cajadoelemental: "cajado",
+  lamina: "lamina", laminadedragao: "lamina", laminadragao: "lamina",
+  couro: "couro", armaduradecouro: "couro",
+  malha: "malha", cota: "malha", cotademalha: "malha",
+  aco: "aco", placas: "aco", placasdeaco: "aco",
+  manto: "manto", mantodovazio: "manto",
+  dragao: "dragao", armaduradedragao: "dragao", armaduradragao: "dragao",
+  pocao: "pocao", pocaomenor: "pocao", potion: "pocao",
+  pocaomaior: "pocaomaior", maior: "pocaomaior",
+  elixir: "elixir", furia: "elixir", elixirdefuria: "elixir",
+  pergaminho: "pergaminho", sabedoria: "pergaminho", pergaminhodesabedoria: "pergaminho",
+  bambu: "bambu", varadebambu: "bambu", varabambu: "bambu", vara: "bambu",
+  carbono: "carbono", varadecarbono: "carbono", varacarbono: "carbono",
+  mitica: "mitica", varamitica: "mitica",
+  lendaria: "lendaria", varalendaria: "lendaria",
+  concha: "concha", conchabrilhante: "concha",
+  escama: "escama", escamaprateada: "escama",
+  garrafa: "garrafa", garrafacommensagem: "garrafa", mensagem: "garrafa",
+  perola: "perola",
+  ancora: "ancora", ancoraantiga: "ancora",
+  bussola: "bussola", bussoladocapitao: "bussola",
+  coroa: "coroa", coroaafundada: "coroa",
+  tridente: "tridente", tridentequebrado: "tridente",
+  leviata: "leviata", escamadeleviata: "leviata",
+  kraken: "kraken", baudokraken: "kraken", bau: "kraken",
+};
+
+/** Monstros por faixa de nível. Os atributos escalam com o nível do caçador. */
+export const MONSTERS = [
+  { name: "Rato Gigante", emoji: "🐀", min: 1, max: 3 },
+  { name: "Slime Pegajoso", emoji: "🟢", min: 1, max: 4 },
+  { name: "Goblin Ladrão", emoji: "👺", min: 3, max: 7 },
+  { name: "Lobo Cinzento", emoji: "🐺", min: 5, max: 10 },
+  { name: "Orc Brutamontes", emoji: "👹", min: 8, max: 13 },
+  { name: "Esqueleto Guerreiro", emoji: "💀", min: 11, max: 16 },
+  { name: "Troll da Ponte", emoji: "🧌", min: 14, max: 20 },
+  { name: "Golem de Pedra", emoji: "🗿", min: 18, max: 25 },
+  { name: "Wyvern", emoji: "🦎", min: 23, max: 32 },
+  { name: "Dragão Ancião", emoji: "🐉", min: 28, max: MAX_LEVEL },
+];
+
+// ───────────────────────── UTILITÁRIOS ─────────────────────────
+const safeName = (id) => String(id).replace(/[^\w@.-]/g, "_");
+const groupDir = (groupId) => path.join(rpgDir, safeName(groupId));
+const heroFile = (groupId, playerId) => path.join(groupDir(groupId), `${safeName(playerId)}.json`);
+
+function writeJsonAtomic(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
+  fs.renameSync(tmp, file);
+}
+
+function readJsonSafe(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+const randInt = (min, max) => min + Math.floor(random() * (max - min + 1));
+const randRange = (min, max) => min + random() * (max - min);
+const pick = (list) => list[Math.floor(random() * list.length)];
+
+const dayKey = (now) =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(now));
+
+/** Tira acento, espaço e símbolo: "Poção Maior" -> "pocaomaior". */
+export function normalizeName(text) {
+  return String(text || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "");
+}
+
+/** Acha um item do catálogo pelo nome digitado. */
+export function findCatalogItem(text) {
+  const id = ALIASES[normalizeName(text)];
+  if (!id) return null;
+  if (WEAPONS[id]) return { kind: "arma", item: WEAPONS[id] };
+  if (ARMORS[id]) return { kind: "armadura", item: ARMORS[id] };
+  if (RODS[id]) return { kind: "vara", item: RODS[id] };
+  if (SELLABLES[id]) return { kind: "tesouro", item: SELLABLES[id] };
+  return { kind: "item", item: ITEMS[id] };
+}
+
+/** Lista de equipamentos de cada tipo dentro de hero.owned. */
+const OWNED_LIST = { arma: "armas", armadura: "armaduras", vara: "varas" };
+/** Campo da ficha onde fica o equipamento ativo de cada tipo. */
+const SLOT = { arma: "weapon", armadura: "armor", vara: "rod" };
+
+/** XP para sair do nível atual: 100 × nível^1,5. */
+export const xpToNext = (level) => Math.round(100 * Math.pow(level, 1.5));
+
+export const baseAtk = (level) => 10 + 3 * level;
+export const baseDef = (level) => 5 + 2 * level;
+
+/** Atributos de um monstro para um caçador do nível dado. */
+export function monsterStats(level) {
+  return { atk: 7 + 4 * level, def: 3 + 3 * level, hp: 35 + 14 * level };
+}
+
+export function formatWait(ms) {
+  const total = Math.max(1, Math.ceil(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours) return `${hours}h ${String(minutes).padStart(2, "0")}min`;
+  if (minutes) return seconds ? `${minutes} min ${seconds} s` : `${minutes} min`;
+  return `${seconds} s`;
+}
+
+// ───────────────────────── FICHA ─────────────────────────
+function freshHero(groupId, playerId, now) {
+  return {
+    grupo: groupId,
+    jogador: playerId,
+    level: 1,
+    xp: 0,
+    hp: 100 + 15,
+    hpAt: now,
+    weapon: null,
+    armor: null,
+    rod: null,
+    owned: { armas: [], armaduras: [], varas: [] },
+    inventory: {},
+    tesouros: {},
+    buffs: {},
+    cooldowns: {},
+    daily: null,
+    attackLog: [],
+    protectedUntil: 0,
+    novato: true,
+    pvp: { vitorias: 0, derrotas: 0 },
+    cacadas: 0,
+    stickerAt: 0,
+    createdAt: now,
+  };
+}
+
+export function hasHero(groupId, playerId) {
+  return fs.existsSync(heroFile(groupId, playerId));
+}
+
+/** Completa campos de fichas criadas antes de uma novidade (ex.: varas). */
+function migrate(hero) {
+  hero.owned ??= {};
+  hero.owned.armas ??= [];
+  hero.owned.armaduras ??= [];
+  hero.owned.varas ??= [];
+  hero.rod ??= null;
+  hero.inventory ??= {};
+  hero.tesouros ??= {};
+  hero.buffs ??= {};
+  hero.cooldowns ??= {};
+  hero.attackLog ??= [];
+  hero.pvp ??= { vitorias: 0, derrotas: 0 };
+  return hero;
+}
+
+/** Lê a ficha (sem criar) e aplica a regeneração de HP. */
+export function loadHero(groupId, playerId, now = Date.now()) {
+  const hero = readJsonSafe(heroFile(groupId, playerId));
+  if (!hero) return null;
+  return applyRegen(migrate(hero), now);
+}
+
+/**
+ * Pode entrar no RPG? Precisa de pet adotado no /pet e de JOIN_MIN_GOLD de saldo.
+ * (Só vale para criar a ficha: quem já joga continua jogando.)
+ */
+export function eligibility(groupId, playerId, now = Date.now()) {
+  const hasPet = !!loadPet(groupId, playerId, now);
+  const gold = getGold(groupId, playerId);
+  return { ok: hasPet && gold >= JOIN_MIN_GOLD, hasPet, gold, minGold: JOIN_MIN_GOLD };
+}
+
+/**
+ * Lê a ficha ou cria uma nova (primeiro comando do jogador), se a pessoa
+ * cumprir os requisitos. Sem requisitos: { hero: null, blocked }.
+ */
+export function getOrCreateHero(groupId, playerId, now = Date.now()) {
+  const existing = loadHero(groupId, playerId, now);
+  if (existing) return { hero: existing, created: false, blocked: null };
+
+  const check = eligibility(groupId, playerId, now);
+  if (!check.ok) return { hero: null, created: false, blocked: check };
+
+  const hero = freshHero(groupId, playerId, now);
+  saveHero(hero);
+  return { hero, created: true, blocked: null };
+}
+
+/** Resposta padrão de quem ainda não pode entrar. */
+const notEligible = (blocked) => ({ outcome: "NOT_ELIGIBLE", ...blocked });
+
+export function saveHero(hero) {
+  writeJsonAtomic(heroFile(hero.grupo, hero.jogador), hero);
+  return hero;
+}
+
+export function listHeroes(groupId) {
+  const dir = groupDir(groupId);
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((file) => file.endsWith(".json") && !file.startsWith("_"))
+    .map((file) => readJsonSafe(path.join(dir, file)))
+    .filter(Boolean);
+}
+
+export function maxHpOf(hero) {
+  const armor = ARMORS[hero.armor];
+  return 100 + 15 * hero.level + (armor?.hp || 0);
+}
+
+function applyRegen(hero, now) {
+  const max = maxHpOf(hero);
+  const elapsed = Math.max(0, now - (hero.hpAt || now));
+  const regen = (elapsed / HP_REGEN_PERIOD) * HP_REGEN_FRACTION * max;
+  hero.hp = Math.min(max, (hero.hp ?? max) + regen);
+  hero.hpAt = now;
+  return hero;
+}
+
+function ensureDaily(hero, now) {
+  const day = dayKey(now);
+  if (!hero.daily || hero.daily.day !== day) {
+    hero.daily = { day, hunts: 0, pveGold: 0, lost: 0, startGold: null };
+  }
+  return hero.daily;
+}
+
+const buffActive = (hero, buff, now) => (hero.buffs?.[buff] || 0) > now;
+
+/** Bônus do pet do /pet: Nv×2 ATK e Nv DEF; metade se ele não estiver bem. */
+export function petBonus(groupId, playerId, now = Date.now()) {
+  const pet = loadPet(groupId, playerId, now);
+  if (!pet) return { pet: null, atk: 0, def: 0, weak: false };
+  const mood = moodOf(pet, now);
+  const weak = ["fome", "sono", "sujo", "triste"].includes(mood);
+  const factor = weak ? 0.5 : 1;
+  return {
+    pet,
+    mood,
+    weak,
+    atk: Math.floor(pet.nivel * 2 * factor),
+    def: Math.floor(pet.nivel * factor),
+  };
+}
+
+/** Atributos completos para combate e exibição. */
+export function statsOf(hero, now = Date.now()) {
+  const weapon = WEAPONS[hero.weapon] || null;
+  const armor = ARMORS[hero.armor] || null;
+  const pet = petBonus(hero.grupo, hero.jogador, now);
+  const fury = buffActive(hero, "furia", now);
+
+  const atkRaw = baseAtk(hero.level) + (weapon?.atk || 0) + pet.atk;
+  const atk = Math.round(atkRaw * (fury ? FURY_ATK_MULT : 1));
+  const def = baseDef(hero.level) + (armor?.def || 0) + pet.def;
+
+  return {
+    atk,
+    def,
+    maxHp: maxHpOf(hero),
+    hp: Math.floor(hero.hp),
+    crit: weapon?.crit || 0,
+    magic: weapon?.magic || 0,
+    pierce: weapon?.pierce || 0,
+    critResist: armor?.critResist || 0,
+    weapon,
+    armor,
+    pet,
+    fury,
+    wisdom: buffActive(hero, "sabedoria", now),
+  };
+}
+
+/** Pontuação do /r rank: Nível×100 + ATK + DEF (sem buffs temporários). */
+export function powerOf(hero, now = Date.now()) {
+  const weapon = WEAPONS[hero.weapon];
+  const armor = ARMORS[hero.armor];
+  const pet = petBonus(hero.grupo, hero.jogador, now);
+  const atk = baseAtk(hero.level) + (weapon?.atk || 0) + pet.atk;
+  const def = baseDef(hero.level) + (armor?.def || 0) + pet.def;
+  return hero.level * 100 + atk + def;
+}
+
+export function getRanking(groupId, now = Date.now()) {
+  return listHeroes(groupId)
+    .map((hero) => ({ hero, power: powerOf(hero, now) }))
+    .sort((a, b) => b.power - a.power || b.hero.xp - a.hero.xp);
+}
+
+function cooldownLeft(hero, command, now) {
+  return Math.max(0, (hero.cooldowns?.[command] || 0) - now);
+}
+
+/** Soma XP, sobe de nível (HP enche ao subir). */
+function gainXp(hero, amount) {
+  const before = hero.level;
+  hero.xp += Math.max(0, Math.round(amount));
+  while (hero.level < MAX_LEVEL && hero.xp >= xpToNext(hero.level)) {
+    hero.xp -= xpToNext(hero.level);
+    hero.level += 1;
+  }
+  if (hero.level >= MAX_LEVEL) hero.xp = Math.min(hero.xp, xpToNext(MAX_LEVEL) - 1);
+  if (hero.level > before) {
+    hero.hp = maxHpOf(hero);
+    if (hero.level > NOVICE_MAX_LEVEL) hero.novato = false;
+  }
+  return hero.level - before;
+}
+
+// ───────────────────────── COMBATE ─────────────────────────
+/** Um golpe: (ATK × 0,85–1,15) − (DEF × 0,85–1,15 × 0,6), mínimo 1. */
+function strike(attacker, defender) {
+  const off = attacker.atk * randRange(0.85, 1.15);
+  const defense = defender.def * (1 - (attacker.pierce || 0)) * randRange(0.85, 1.15);
+  let damage = Math.max(1, off - defense * 0.6);
+
+  // Dano mágico (cajado): uma parte do ATK que ignora a defesa.
+  if (attacker.magic) damage += attacker.atk * attacker.magic;
+
+  let crit = false;
+  if (attacker.crit && random() < attacker.crit) {
+    crit = true;
+    damage *= 1.5 * (1 - (defender.critResist || 0));
+  }
+
+  return { damage: Math.max(1, Math.round(damage)), crit };
+}
+
+/** Luta por rodadas. Quem começa bate primeiro. Retorna o HP final de cada lado. */
+function fight(first, second, maxRounds) {
+  let hpA = first.hp;
+  let hpB = second.hp;
+  let crits = 0;
+  let rounds = 0;
+
+  for (let round = 1; round <= maxRounds; round++) {
+    rounds = round;
+    const hitA = strike(first, second);
+    hpB -= hitA.damage;
+    if (hitA.crit) crits += 1;
+    if (hpB <= 0) break;
+
+    const hitB = strike(second, first);
+    hpA -= hitB.damage;
+    if (hpA <= 0) break;
+  }
+
+  return { hpA: Math.max(0, hpA), hpB: Math.max(0, hpB), rounds, crits };
+}
+
+function pveGoldRoom(daily) {
+  return Math.max(0, PVE_GOLD_CAP - daily.pveGold);
+}
+
+function rollChest() {
+  if (random() >= CHEST_CHANCE) return null;
+  const roll = random();
+  if (roll < 0.6) return "pocao";
+  if (roll < 0.85) return "pocaomaior";
+  return "elixir";
+}
+
+/** /r cacar — enfrenta um monstro do seu nível. */
+export function hunt(groupId, playerId, now = Date.now()) {
+  const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
+  if (!hero) return notEligible(blocked);
+  const wait = cooldownLeft(hero, "cacar", now);
+  if (wait > 0) return { outcome: "COOLDOWN", waitMs: wait };
+
+  const stats = statsOf(hero, now);
+  if (stats.hp < stats.maxHp * MIN_HP_TO_FIGHT) {
+    return { outcome: "TOO_WEAK", hp: stats.hp, maxHp: stats.maxHp, regenMs: msToFightHp(hero) };
+  }
+
+  const options = MONSTERS.filter((m) => hero.level >= m.min && hero.level <= m.max);
+  const monster = pick(options.length ? options : MONSTERS.slice(-1));
+  const mStats = monsterStats(hero.level);
+
+  const result = fight(
+    { atk: stats.atk, def: stats.def, hp: stats.hp, crit: stats.crit, magic: stats.magic, pierce: stats.pierce },
+    { atk: mStats.atk, def: mStats.def, hp: mStats.hp, critResist: 0 },
+    8,
+  );
+
+  hero.hp = result.hpA;
+  hero.hpAt = now;
+  hero.cooldowns.cacar = now + COOLDOWNS.cacar;
+
+  const daily = ensureDaily(hero, now);
+  const base = { monster, hp: Math.floor(hero.hp), maxHp: stats.maxHp, crits: result.crits };
+
+  if (result.hpA <= 0) {
+    saveHero(hero);
+    return { ...base, outcome: "DEFEAT" };
+  }
+
+  if (result.hpB > 0) {
+    saveHero(hero);
+    return { ...base, outcome: "ESCAPED" };
+  }
+
+  daily.hunts += 1;
+  hero.cacadas = (hero.cacadas || 0) + 1;
+  const tired = daily.hunts > HUNTS_FULL_PER_DAY;
+  const tiredMult = tired ? HUNT_TIRED_MULT : 1;
+
+  const goldRoll = Math.min(40, randInt(5, 12) + hero.level);
+  const gold = Math.min(pveGoldRoom(daily), Math.round(goldRoll * tiredMult));
+  const xp = Math.round((15 + 4 * hero.level) * tiredMult * (stats.wisdom ? WISDOM_XP_MULT : 1));
+
+  daily.pveGold += gold;
+  const levelsUp = gainXp(hero, xp);
+  const chest = rollChest();
+  if (chest) hero.inventory[chest] = (hero.inventory[chest] || 0) + 1;
+
+  saveHero(hero);
+  const total = gold > 0 ? addGold(groupId, playerId, gold) : getGold(groupId, playerId);
+
+  return {
+    ...base,
+    outcome: "VICTORY",
+    hp: Math.floor(hero.hp),
+    maxHp: maxHpOf(hero),
+    gold,
+    xp,
+    total,
+    tired,
+    capped: pveGoldRoom(daily) === 0,
+    chest: chest ? ITEMS[chest] : null,
+    levelsUp,
+    level: hero.level,
+  };
+}
+
+/** /r trabalhar — renda estável a cada 30 min. */
+export function work(groupId, playerId, now = Date.now()) {
+  const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
+  if (!hero) return notEligible(blocked);
+  const wait = cooldownLeft(hero, "trabalhar", now);
+  if (wait > 0) return { outcome: "COOLDOWN", waitMs: wait };
+
+  const daily = ensureDaily(hero, now);
+  const roll = 3 * hero.level + randInt(5, 15);
+  const gold = Math.min(pveGoldRoom(daily), roll);
+  const xp = Math.round(10 * (buffActive(hero, "sabedoria", now) ? WISDOM_XP_MULT : 1));
+
+  daily.pveGold += gold;
+  hero.cooldowns.trabalhar = now + COOLDOWNS.trabalhar;
+  const levelsUp = gainXp(hero, xp);
+  saveHero(hero);
+
+  const total = gold > 0 ? addGold(groupId, playerId, gold) : getGold(groupId, playerId);
+  return {
+    outcome: "OK",
+    gold,
+    xp,
+    total,
+    capped: pveGoldRoom(daily) === 0,
+    levelsUp,
+    level: hero.level,
+  };
+}
+
+/** Quanto tempo até o HP voltar ao mínimo para lutar. */
+function msToFightHp(hero) {
+  const max = maxHpOf(hero);
+  const missing = max * MIN_HP_TO_FIGHT - hero.hp;
+  if (missing <= 0) return 0;
+  return Math.ceil((missing / (max * HP_REGEN_FRACTION)) * HP_REGEN_PERIOD);
+}
+
+/** /r atacar @alguém — duelo PvP valendo gold e XP. */
+export function attack(groupId, attackerId, targetId, now = Date.now()) {
+  if (!targetId) return { outcome: "NO_TARGET" };
+  if (attackerId === targetId) return { outcome: "SELF" };
+
+  const { hero, blocked } = getOrCreateHero(groupId, attackerId, now);
+  if (!hero) return notEligible(blocked);
+  const target = loadHero(groupId, targetId, now);
+  if (!target) return { outcome: "TARGET_NOT_PLAYING" };
+
+  const wait = cooldownLeft(hero, "atacar", now);
+  if (wait > 0) return { outcome: "COOLDOWN", waitMs: wait };
+
+  const aStats = statsOf(hero, now);
+  if (aStats.hp < aStats.maxHp * MIN_HP_TO_FIGHT) {
+    return { outcome: "TOO_WEAK", hp: aStats.hp, maxHp: aStats.maxHp, regenMs: msToFightHp(hero) };
+  }
+
+  if (target.novato && target.level <= NOVICE_MAX_LEVEL) {
+    return { outcome: "TARGET_NOVICE", level: target.level };
+  }
+
+  if (Math.abs(hero.level - target.level) > PVP_MAX_LEVEL_GAP) {
+    return { outcome: "LEVEL_GAP", myLevel: hero.level, targetLevel: target.level };
+  }
+
+  if ((target.protectedUntil || 0) > now) {
+    return { outcome: "TARGET_PROTECTED", waitMs: target.protectedUntil - now };
+  }
+
+  if (hasShield(groupId, targetId, now)) {
+    return { outcome: "TARGET_SHIELDED" };
+  }
+
+  const tStats = statsOf(target, now);
+  if (tStats.hp < 1) return { outcome: "TARGET_KO" };
+
+  hero.attackLog = (hero.attackLog || []).filter((entry) => now - entry.at < DAY);
+  const onTarget = hero.attackLog.filter((entry) => entry.target === targetId);
+  if (onTarget.length >= PVP_MAX_PER_TARGET) {
+    const oldest = Math.min(...onTarget.map((entry) => entry.at));
+    return { outcome: "TARGET_LIMIT", waitMs: oldest + DAY - now };
+  }
+
+  const result = fight(
+    { atk: aStats.atk, def: aStats.def, hp: aStats.hp, crit: aStats.crit, magic: aStats.magic, pierce: aStats.pierce, critResist: aStats.critResist },
+    { atk: tStats.atk, def: tStats.def, hp: tStats.hp, crit: tStats.crit, magic: tStats.magic, pierce: tStats.pierce, critResist: tStats.critResist },
+    6,
+  );
+
+  // Quem zerou o outro vence; se ninguém caiu, vence quem ficou com mais HP (%).
+  let attackerWins;
+  if (result.hpB <= 0) attackerWins = true;
+  else if (result.hpA <= 0) attackerWins = false;
+  else attackerWins = result.hpA / aStats.maxHp > result.hpB / tStats.maxHp;
+
+  hero.hp = result.hpA;
+  hero.hpAt = now;
+  target.hp = result.hpB;
+  target.hpAt = now;
+  hero.cooldowns.atacar = now + COOLDOWNS.atacar;
+  hero.attackLog.push({ target: targetId, at: now });
+  // Atacar alguém encerra a proteção de novato de quem atacou.
+  hero.novato = false;
+
+  const winner = attackerWins ? hero : target;
+  const loser = attackerWins ? target : hero;
+  const winnerId = winner.jogador;
+  const loserId = loser.jogador;
+
+  // Teto diário de perda do perdedor (25% do saldo que tinha na 1ª perda do dia).
+  const loserDaily = ensureDaily(loser, now);
+  const loserGold = getGold(groupId, loserId);
+  if (loserDaily.startGold === null) loserDaily.startGold = loserGold;
+  const capLeft = Math.max(0, Math.floor(loserDaily.startGold * DAILY_LOSS_RATE) - loserDaily.lost);
+  const stolen = Math.min(Math.floor(loserGold * PVP_STEAL_RATE), PVP_STEAL_CAP, capLeft);
+
+  loserDaily.lost += stolen;
+  let protectedNow = false;
+  if (loserDaily.startGold > 0 && loserDaily.lost >= Math.floor(loserDaily.startGold * DAILY_LOSS_RATE)) {
+    loser.protectedUntil = now + LOSS_PROTECTION;
+    protectedNow = true;
+  }
+
+  winner.pvp.vitorias += 1;
+  loser.pvp.derrotas += 1;
+  const levelsUp = gainXp(winner, PVP_XP);
+
+  saveHero(hero);
+  saveHero(target);
+
+  if (stolen > 0) {
+    const paid = spendGold(groupId, loserId, stolen);
+    if (paid.ok) addGold(groupId, winnerId, stolen);
+  }
+
+  return {
+    outcome: attackerWins ? "WIN" : "LOSS",
+    winnerId,
+    loserId,
+    stolen,
+    xp: PVP_XP,
+    levelsUp,
+    winnerLevel: winner.level,
+    rounds: result.rounds,
+    crits: result.crits,
+    attackerHp: Math.floor(hero.hp),
+    attackerMaxHp: maxHpOf(hero),
+    targetHp: Math.floor(target.hp),
+    targetMaxHp: maxHpOf(target),
+    winnerGold: getGold(groupId, winnerId),
+    loserGold: getGold(groupId, loserId),
+    loserProtected: protectedNow,
+  };
+}
+
+// ───────────────────────── LOJA E MOCHILA ─────────────────────────
+/** /r comprar <item> — compra e (se for equipamento ou vara) já equipa. */
+export function buy(groupId, playerId, text, quantity = 1, now = Date.now()) {
+  const found = findCatalogItem(text);
+  if (!found) return { outcome: "UNKNOWN" };
+  if (found.kind === "tesouro") return { outcome: "NOT_FOR_SALE", item: found.item };
+
+  const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
+  if (!hero) return notEligible(blocked);
+  const { kind, item } = found;
+
+  if (kind === "item") {
+    const qty = Math.max(1, Math.min(20, Math.floor(Number(quantity) || 1)));
+    const price = item.price * qty;
+    const paid = spendGold(groupId, playerId, price);
+    if (!paid.ok) return { outcome: "NO_GOLD", price, have: paid.have, item, kind };
+    hero.inventory[item.id] = (hero.inventory[item.id] || 0) + qty;
+    saveHero(hero);
+    return { outcome: "BOUGHT", item, kind, qty, price, total: paid.total };
+  }
+
+  const list = OWNED_LIST[kind];
+  if (hero.owned[list].includes(item.id)) return { outcome: "ALREADY_OWNED", item, kind };
+  if (hero.level < item.level) return { outcome: "LOW_LEVEL", item, kind, level: hero.level };
+
+  const paid = spendGold(groupId, playerId, item.price);
+  if (!paid.ok) return { outcome: "NO_GOLD", price: item.price, have: paid.have, item, kind };
+
+  hero.owned[list].push(item.id);
+  hero[SLOT[kind]] = item.id;
+  hero.hp = Math.min(hero.hp, maxHpOf(hero));
+  saveHero(hero);
+  return { outcome: "BOUGHT", item, kind, qty: 1, price: item.price, total: paid.total };
+}
+
+/** /r equipar <item> — troca entre equipamentos e varas que você já tem. */
+export function equip(groupId, playerId, text, now = Date.now()) {
+  const found = findCatalogItem(text);
+  if (!found || !OWNED_LIST[found.kind]) return { outcome: "UNKNOWN" };
+
+  const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
+  if (!hero) return notEligible(blocked);
+  const list = OWNED_LIST[found.kind];
+  if (!hero.owned[list].includes(found.item.id)) return { outcome: "NOT_OWNED", item: found.item };
+
+  hero[SLOT[found.kind]] = found.item.id;
+  hero.hp = Math.min(hero.hp, maxHpOf(hero));
+  saveHero(hero);
+  return { outcome: "EQUIPPED", item: found.item, kind: found.kind };
+}
+
+/** /r usar <item> — poção cura, elixir e pergaminho dão bônus temporário. */
+export function useItem(groupId, playerId, text, now = Date.now()) {
+  const found = findCatalogItem(text);
+  if (found?.kind === "tesouro") return { outcome: "TREASURE", item: found.item };
+  if (!found || found.kind !== "item") return { outcome: "UNKNOWN" };
+
+  const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
+  if (!hero) return notEligible(blocked);
+  const { item } = found;
+  if (!hero.inventory[item.id]) return { outcome: "NONE", item };
+
+  const max = maxHpOf(hero);
+  if (item.heal && hero.hp >= max) return { outcome: "FULL_HP", item };
+
+  hero.inventory[item.id] -= 1;
+  if (hero.inventory[item.id] <= 0) delete hero.inventory[item.id];
+
+  if (item.heal) {
+    hero.hp = Math.min(max, hero.hp + item.heal);
+  } else if (item.buff) {
+    const from = Math.max(now, hero.buffs[item.buff] || 0);
+    hero.buffs[item.buff] = from + item.ms;
+  }
+  hero.hpAt = now;
+  saveHero(hero);
+
+  return {
+    outcome: "USED",
+    item,
+    hp: Math.floor(hero.hp),
+    maxHp: max,
+    buffUntil: item.buff ? hero.buffs[item.buff] : 0,
+    left: hero.inventory[item.id] || 0,
+  };
+}
+
+/**
+ * /r vender <tesouro> [qtd] ou /r vender tudo — troca tesouros da pesca por gold.
+ * Só tesouros são vendidos (comprar e revender item da loja não dá lucro).
+ */
+export function sell(groupId, playerId, text, quantity = 1, now = Date.now()) {
+  const hero = loadHero(groupId, playerId, now);
+  if (!hero) return notEligible(eligibility(groupId, playerId, now));
+
+  const all = normalizeName(text) === "tudo";
+  let sold = [];
+
+  if (all) {
+    sold = Object.entries(hero.tesouros)
+      .filter(([id, qty]) => SELLABLES[id] && qty > 0)
+      .map(([id, qty]) => ({ item: SELLABLES[id], qty }));
+    if (!sold.length) return { outcome: "NOTHING" };
+  } else {
+    const found = findCatalogItem(text);
+    if (!found) return { outcome: "UNKNOWN" };
+    if (found.kind !== "tesouro") return { outcome: "NOT_SELLABLE", item: found.item, kind: found.kind };
+    const have = hero.tesouros[found.item.id] || 0;
+    if (!have) return { outcome: "NONE", item: found.item };
+    const qty = Math.max(1, Math.min(have, Math.floor(Number(quantity) || 1)));
+    sold = [{ item: found.item, qty }];
+  }
+
+  let gold = 0;
+  for (const { item, qty } of sold) {
+    hero.tesouros[item.id] -= qty;
+    if (hero.tesouros[item.id] <= 0) delete hero.tesouros[item.id];
+    gold += item.sell * qty;
+  }
+  saveHero(hero);
+  const total = addGold(groupId, playerId, gold);
+  return { outcome: "SOLD", sold, gold, total };
+}
+
+// ───────────────────────── PESCA ─────────────────────────
+/** Sorteia a raridade, puxando para cima conforme a sorte da vara. */
+function rollRarity(luck) {
+  const entries = Object.entries(RARITIES).map(([id, r]) => [id, r.weight * (r.lucky ? luck : 1)]);
+  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+  let roll = random() * total;
+  for (const [id, weight] of entries) {
+    roll -= weight;
+    if (roll < 0) return id;
+  }
+  return "comum";
+}
+
+/** Chance de cada raridade com uma vara (para a ajuda/loja). */
+export function rarityOdds(rodId) {
+  const rod = RODS[rodId] || NO_ROD;
+  const entries = Object.entries(RARITIES).map(([id, r]) => [id, r.weight * (r.lucky ? rod.luck : 1)]);
+  const total = entries.reduce((sum, [, weight]) => sum + weight, 0);
+  return Object.fromEntries(entries.map(([id, weight]) => [id, (weight / total) * rod.chance]));
+}
+
+/**
+ * Chamado pelo /peixe: quem joga RPG pode fisgar um tesouro junto com o peixe.
+ * Devolve null se não veio nada (ou se a pessoa não joga RPG).
+ */
+export function rollFishingTreasure(groupId, playerId, now = Date.now()) {
+  const hero = loadHero(groupId, playerId, now);
+  if (!hero) return null;
+
+  const rod = RODS[hero.rod] || NO_ROD;
+  if (random() >= rod.chance) return null;
+
+  const rarity = rollRarity(rod.luck);
+  const treasure = pick(Object.values(TREASURES).filter((t) => t.rarity === rarity));
+
+  if (treasure.item) {
+    hero.inventory[treasure.item] = (hero.inventory[treasure.item] || 0) + 1;
+  } else {
+    hero.tesouros[treasure.id] = (hero.tesouros[treasure.id] || 0) + 1;
+  }
+  saveHero(hero);
+
+  const shown = treasure.item ? ITEMS[treasure.item] : treasure;
+  return {
+    id: treasure.id,
+    name: shown.name,
+    emoji: shown.emoji,
+    rarity,
+    rarityLabel: RARITIES[rarity].label,
+    rarityEmoji: RARITIES[rarity].emoji,
+    sell: treasure.sell || 0,
+    usable: !!treasure.item,
+    rod: RODS[hero.rod] || null,
+  };
+}
+
+/** A figurinha da ficha pode sair agora? (e já marca o horário) */
+export function takeStickerSlot(groupId, playerId, now = Date.now()) {
+  const hero = loadHero(groupId, playerId, now);
+  if (!hero) return false;
+  if (now - (hero.stickerAt || 0) < STICKER_COOLDOWN) return false;
+  hero.stickerAt = now;
+  saveHero(hero);
+  return true;
+}
+
+/** Tempo que falta em cada comando, para a ficha. */
+export function cooldownsOf(hero, now = Date.now()) {
+  return Object.fromEntries(
+    Object.keys(COOLDOWNS).map((command) => [command, cooldownLeft(hero, command, now)]),
+  );
+}
+
+export const PVE_LIMITS = { HUNTS_FULL_PER_DAY, PVE_GOLD_CAP };
+
+/** Resumo do dia (para a ajuda de limites). */
+export function dailyOf(hero, now = Date.now()) {
+  const day = dayKey(now);
+  if (!hero.daily || hero.daily.day !== day) return { hunts: 0, pveGold: 0 };
+  return { hunts: hero.daily.hunts, pveGold: hero.daily.pveGold };
+}

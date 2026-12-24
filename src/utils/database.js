@@ -28,6 +28,7 @@ const ONLY_ADMINS_FILE = "only-admins";
 const PREFIX_GROUPS_FILE = "prefix-groups";
 const RESTRICTED_MESSAGES_FILE = "restricted-messages";
 const WELCOME_GROUPS_FILE = "welcome-groups";
+const RPG_GROUPS_FILE = "rpg-groups";
 const TIC_TAC_TOE_FILE = "tic-tac-toe-ranking";
 const RPS_FILE = "rps-ranking";
 const CHECKERS_FILE = "checkers-ranking";
@@ -332,6 +333,35 @@ export function isActiveAutoStickerGroup(groupId) {
   const autoStickerGroups = readJSON(filename);
 
   return autoStickerGroups.includes(groupId);
+}
+
+/** RPG ligado no grupo? Desligado por padrão; ligar/desligar nunca apaga dados. */
+export function activateRpgGroup(groupId) {
+  const rpgGroups = readJSON(RPG_GROUPS_FILE);
+
+  if (!rpgGroups.includes(groupId)) {
+    rpgGroups.push(groupId);
+  }
+
+  writeJSON(RPG_GROUPS_FILE, rpgGroups);
+}
+
+export function deactivateRpgGroup(groupId) {
+  const rpgGroups = readJSON(RPG_GROUPS_FILE);
+
+  const index = rpgGroups.indexOf(groupId);
+
+  if (index === -1) {
+    return;
+  }
+
+  rpgGroups.splice(index, 1);
+
+  writeJSON(RPG_GROUPS_FILE, rpgGroups);
+}
+
+export function isActiveRpgGroup(groupId) {
+  return readJSON(RPG_GROUPS_FILE).includes(groupId);
 }
 
 export function muteMember(groupId, memberId) {

@@ -322,8 +322,8 @@ function dogBody(c) {
     <ellipse cx="248" cy="278" rx="8" ry="5" fill="#fff" opacity="0.8"/>`;
 }
 
-function nameTag(name, level) {
-  const label = escapeXml(`${name} · Nv.${level}`);
+function nameTag(name, level, tagText) {
+  const label = escapeXml(tagText || `${name} · Nv.${level}`);
   return `<rect x="96" y="452" width="320" height="52" rx="26" fill="#FFFFFF" stroke="${INK}" stroke-width="6"/>
     <text x="256" y="488" text-anchor="middle" font-family="DejaVu Sans" font-weight="bold" font-size="27" fill="${INK}">${label}</text>`;
 }
@@ -337,8 +337,25 @@ function eyesFor(palette, mood) {
     .replaceAll(`fill="${INK}"/>`, `fill="${INK}" stroke="#F4F4F8" stroke-width="4"/>`);
 }
 
-/** Monta o SVG do pet. */
-export function buildPetSvg({ species, color, mood = "feliz", level = 1, name }) {
+/**
+ * Monta o SVG do pet.
+ *
+ * Camadas opcionais (usadas pelo RPG): `background` fica atrás de tudo, sem
+ * escala; `behind` e `front` acompanham o tamanho do bicho (fase de vida);
+ * `overlay` fica por cima de tudo, sem escala; `tagText` troca o texto da plaquinha.
+ */
+export function buildPetSvg({
+  species,
+  color,
+  mood = "feliz",
+  level = 1,
+  name,
+  background = "",
+  behind = "",
+  front = "",
+  overlay = "",
+  tagText = "",
+}) {
   const palette = PET_COLORS[species]?.[color] || Object.values(PET_COLORS[species] || PET_COLORS.gato)[0];
   const body = species === "cachorro" ? dogBody(palette) : catBody(palette);
   const blush =
@@ -354,8 +371,10 @@ export function buildPetSvg({ species, color, mood = "feliz", level = 1, name })
   const shadowRx = Math.round(160 * (0.7 + 0.3 * scale));
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+    ${background}
     <ellipse cx="256" cy="486" rx="${shadowRx}" ry="18" fill="#000" opacity="0.12"/>
     <g${grow}>
+      ${behind}
       ${capeBehind(species, level)}
       ${body}
       ${blush}
@@ -363,8 +382,10 @@ export function buildPetSvg({ species, color, mood = "feliz", level = 1, name })
       ${mouth(species, mood)}
       ${accessories(species, level)}
       ${extras(species, mood, stage)}
+      ${front}
     </g>
-    ${name ? nameTag(name, level) : ""}
+    ${overlay}
+    ${name || tagText ? nameTag(name, level, tagText) : ""}
   </svg>`;
 }
 

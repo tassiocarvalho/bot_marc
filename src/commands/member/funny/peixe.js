@@ -1,7 +1,8 @@
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import { addGold, enrollPlayer, getGold } from "../../../services/gold.js";
-import { addFishingCatch } from "../../../utils/database.js";
+import { rollFishingTreasure } from "../../../services/rpg.js";
+import { addFishingCatch, isActiveRpgGroup } from "../../../utils/database.js";
 import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
 
@@ -258,6 +259,7 @@ export default {
    */
   handle: async ({
     isGroup,
+    prefix,
     remoteJid,
     sendReact,
     sendReply,
@@ -335,6 +337,18 @@ export default {
       }
     }
 
+    // RPG: quem joga pode fisgar um tesouro junto (a vara melhora a chance).
+    let treasureLine = "";
+    if (isGroup && !result.bad && result.items && isActiveRpgGroup(remoteJid)) {
+      const treasure = rollFishingTreasure(remoteJid, player);
+      if (treasure) {
+        const how = treasure.usable
+          ? `foi pra mochila (*${prefix || PREFIX}r usar*)`
+          : `vale ${treasure.sell} gold (*${prefix || PREFIX}r vender ${treasure.id}*)`;
+        treasureLine = `\n\n🎁 *TESOURO!* Junto veio ${treasure.emoji} *${treasure.name}*\n${treasure.rarityEmoji} ${treasure.rarityLabel} · ${how}`;
+      }
+    }
+
     const goldLine =
       goldEarned > 0
         ? `\n🪙 +${goldEarned} gold`
@@ -343,7 +357,7 @@ export default {
           : "";
 
     await sendReply(
-      `🎣 *PESCARIA* 🎣\n${result.title}\n\n${visual}\n\n${body}${goldLine}`,
+      `🎣 *PESCARIA* 🎣\n${result.title}\n\n${visual}\n\n${body}${goldLine}${treasureLine}`,
       [userLid],
     );
   },

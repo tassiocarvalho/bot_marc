@@ -1,0 +1,790 @@
+/**
+ * /rpg (ou /r) — RPG do grupo: caçar, trabalhar, duelar, loja e ranking.
+ * Tudo fica dentro deste comando: /r cacar, /r loja, /r atacar @fulano...
+ *
+ * O RPG vem desligado; um admin liga com /r ligar. Desligar não apaga nada.
+ * Regras e dados ficam em services/rpg.js; figurinhas em services/rpg-art.js.
+ *
+ * @author bot_marc
+ */
+import fs from "node:fs";
+import { BOT_EMOJI, PREFIX } from "../../../config.js";
+import { WarningError } from "../../../errors/index.js";
+import { isAdmin } from "../../../middlewares/index.js";
+import { getAccount } from "../../../services/gold.js";
+import { SPECIES } from "../../../services/pet.js";
+import {
+  ARMORS,
+  COOLDOWNS,
+  DAILY_LOSS_RATE,
+  HUNTS_FULL_PER_DAY,
+  HUNT_TIRED_MULT,
+  ITEMS,
+  JOIN_MIN_GOLD,
+  LOSS_PROTECTION,
+  MIN_HP_TO_FIGHT,
+  NOVICE_MAX_LEVEL,
+  PVE_GOLD_CAP,
+  PVP_MAX_LEVEL_GAP,
+  PVP_MAX_PER_TARGET,
+  PVP_STEAL_CAP,
+  PVP_STEAL_RATE,
+  RARITIES,
+  RODS,
+  SELLABLES,
+  WEAPONS,
+  attack,
+  buy,
+  cooldownsOf,
+  eligibility,
+  equip,
+  formatWait,
+  getOrCreateHero,
+  getRanking,
+  hasHero,
+  hunt,
+  loadHero,
+  rarityOdds,
+  sell,
+  statsOf,
+  takeStickerSlot,
+  useItem,
+  work,
+  xpToNext,
+} from "../../../services/rpg.js";
+import { renderHeroSticker } from "../../../services/rpg-art.js";
+import { addStickerMetadata } from "../../../services/sticker.js";
+import {
+  activateRpgGroup,
+  deactivateRpgGroup,
+  isActiveRpgGroup,
+} from "../../../utils/database.js";
+import { isGeneralAdmin } from "../../../utils/funnyMeter.js";
+import { onlyNumbers } from "../../../utils/index.js";
+import { getSenderPlayerId, getTargetPlayerId, splitWords } from "../../../utils/playerId.js";
+
+const fmt = (value) => Math.floor(value).toLocaleString("pt-BR");
+const at = (id) => `@${onlyNumbers(id)}`;
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+const MEDALS = ["🥇", "🥈", "🥉"];
+const pct = (value) => {
+  const percent = value * 100;
+  return `${percent.toLocaleString("pt-BR", { maximumFractionDigits: percent > 0 && percent < 0.1 ? 2 : 1 })}%`;
+};
+
+/** Subcomando digitado -> ação. Atalhos de uma letra para o celular. */
+const SUBCOMMANDS = {
+  ficha: "ficha", perfil: "ficha", status: "ficha", eu: "ficha",
+  cacar: "cacar", caçar: "cacar", caca: "cacar", caça: "cacar", c: "cacar", hunt: "cacar",
+  trabalhar: "trabalhar", trabalho: "trabalhar", trampo: "trabalhar", t: "trabalhar", work: "trabalhar",
+  atacar: "atacar", ataque: "atacar", duelo: "atacar", duelar: "atacar", pvp: "atacar", a: "atacar",
+  loja: "loja", l: "loja", shop: "loja",
+  comprar: "comprar", compra: "comprar", buy: "comprar",
+  usar: "usar", use: "usar", u: "usar", beber: "usar", tomar: "usar",
+  equipar: "equipar", equipa: "equipar", eq: "equipar", trocar: "equipar",
+  mochila: "mochila", m: "mochila", inventario: "mochila", inventário: "mochila", inv: "mochila", bolsa: "mochila",
+  vender: "vender", venda: "vender", vende: "vender", v: "vender", sell: "vender",
+  rank: "rank", ranking: "rank", top: "rank",
+  entrar: "ficha", jogar: "ficha", começar: "ficha", comecar: "ficha",
+  ajuda: "ajuda", help: "ajuda", h: "ajuda", comandos: "ajuda", "?": "ajuda",
+  ligar: "ligar", ativar: "ligar", on: "ligar", "1": "ligar",
+  desligar: "desligar", desativar: "desligar", off: "desligar", "0": "desligar",
+};
+
+const FAIL_HUNT = [
+  "tropeçou numa raiz e caiu de cara 🌿",
+  "foi pego de surpresa por trás 😵",
+  "escorregou na lama na hora H 🫠",
+];
+
+// ───────────────────────── AJUDA ─────────────────────────
+function helpMain(p) {
+  return `⚔️ *RPG DO GRUPO* ⚔️
+Cace monstros, junte gold, equipe seu herói e desafie a galera.
+Seu pet do *${p}pet* luta do seu lado! 🐾
+
+🎟️ *Para entrar:* ter um pet no *${p}pet* e pelo menos *${fmt(JOIN_MIN_GOLD)} gold*
+(o gold não é cobrado, só precisa ter)
+
+🚀 *Começando em 3 passos*
+1️⃣ *${p}r entrar* — cria sua ficha de herói
+2️⃣ *${p}r loja* — compre *adaga* e *couro*
+3️⃣ *${p}r cacar* — sua primeira caçada
+
+📋 *Comandos*
+👤 *${p}r* — sua ficha · *${p}r @fulano* — espiar
+🐗 *${p}r cacar* — caça um monstro (5 min)
+💼 *${p}r trabalhar* — renda garantida (30 min)
+⚔️ *${p}r atacar @fulano* — duelo PvP (10 min)
+🏪 *${p}r loja* · 🛒 *${p}r comprar espada*
+🎒 *${p}r mochila* · 🧪 *${p}r usar pocao*
+🔁 *${p}r equipar adaga* — troca de equipamento
+🎣 *${p}peixe* — com vara, pesca *tesouros* · 💰 *${p}r vender tudo*
+🏆 *${p}r rank* — os mais fortes do grupo
+
+⚡ *Atalhos:* *${p}r c* caçar · *${p}r t* trabalhar · *${p}r a* atacar · *${p}r l* loja · *${p}r m* mochila · *${p}r v* vender
+
+📚 *Ajuda detalhada*
+• *${p}r ajuda combate* — como as lutas funcionam
+• *${p}r ajuda loja* — armas, armaduras e itens
+• *${p}r ajuda pet* — bônus do seu pet
+• *${p}r ajuda pesca* — varas, tesouros e raridades
+• *${p}r ajuda entrar* — requisitos para jogar
+• *${p}r ajuda limites* — tempos, tetos e proteções
+• *${p}r ajuda admin* — ligar/desligar no grupo`;
+}
+
+function helpCombat(p) {
+  return `⚔️ *COMO O COMBATE FUNCIONA*
+
+❤️ *Vida (HP)*
+• Começa em 115 e cresce +15 por nível
+• Volta sozinha: *20% do máximo a cada 30 min*
+• Abaixo de ${Math.round(MIN_HP_TO_FIGHT * 100)}% você não caça nem ataca
+• Poções curam na hora: *${p}r usar pocao*
+
+🗡️ *Ataque e 🛡️ Defesa*
+• Crescem com o nível, a arma, a armadura e o pet
+• Cada golpe: ATK × sorte (85–115%) − 60% da DEF do outro
+• 🏹 Arco: chance de *crítico* (×1,5)
+• 🪄 Cajado: parte do dano é *mágica* e ignora defesa
+• 🐉 Lâmina de Dragão: *ignora 10%* da defesa
+
+🐗 *Caçada* (*${p}r cacar*)
+• Monstro do seu nível, até 8 rodadas
+• Vitória: gold + XP · 5% de chance de *baú* 🎁
+• Derrota: não perde gold, só HP
+• Se o monstro aguentar as 8 rodadas, ele *foge*
+
+⚔️ *Duelo* (*${p}r atacar @fulano*)
+• Até 6 rodadas; você bate primeiro
+• Vence quem derrubar o outro ou terminar com mais HP (%)
+• Vencedor leva *${Math.round(PVP_STEAL_RATE * 100)}% do gold* do perdedor (máx. ${fmt(PVP_STEAL_CAP)}) e +30 XP
+• Se você perder, quem *você atacou* leva o seu gold!
+
+✨ *Níveis*
+• XP para subir: 100 × nível^1,5 (Nv1→2: 100 · Nv5→6: 1.118)
+• Ao subir de nível o HP enche 💚`;
+}
+
+function helpShop(p) {
+  const weapons = Object.values(WEAPONS)
+    .map((w) => `${w.emoji} *${w.name}* — Nv${w.level} · ${fmt(w.price)} 🪙 · +${w.atk} ATK${w.crit ? " · crítico" : ""}${w.magic ? " · mágico" : ""}${w.pierce ? " · fura DEF" : ""}`)
+    .join("\n");
+  const armors = Object.values(ARMORS)
+    .map((a) => `${a.emoji} *${a.name}* — Nv${a.level} · ${fmt(a.price)} 🪙 · +${a.def} DEF${a.hp ? ` · +${a.hp} HP` : ""}${a.critResist ? " · anti-crítico" : ""}`)
+    .join("\n");
+  const items = Object.values(ITEMS)
+    .map((i) => `${i.emoji} *${i.name}* — ${fmt(i.price)} 🪙 · ${i.text}`)
+    .join("\n");
+  const rods = Object.values(RODS)
+    .map((r) => `${r.emoji} *${r.name}* — Nv${r.level} · ${fmt(r.price)} 🪙 · ${pct(r.chance)} de tesouro`)
+    .join("\n");
+
+  return `🏪 *LOJA DO RPG*
+Pague com o gold do grupo (o mesmo do *${p}gold*).
+
+🗡️ *Armas*
+${weapons}
+
+🛡️ *Armaduras*
+${armors}
+
+🧪 *Itens*
+${items}
+
+🎣 *Varas de pesca*
+${rods}
+
+🛒 *Como comprar*
+• *${p}r comprar espada* — compra e já equipa
+• *${p}r comprar pocao 3* — itens em quantidade (até 20)
+• *${p}r equipar adaga* — volta para um equipamento que você já tem
+• *${p}r usar elixir* — ativa o item
+• *${p}r vender perola* · *${p}r vender tudo* — vende tesouros da pesca
+💡 Equipamento não se perde e não precisa recomprar.
+🛡️ Proteção contra ataque é o *${p}escudo* de sempre: ele também bloqueia duelos.`;
+}
+
+function helpPet(p) {
+  return `🐾 *SEU PET NO RPG*
+O pet que você adotou no *${p}pet* é seu parceiro de batalha!
+
+📈 *Bônus*
+• 🗡️ +2 ATK por nível do pet
+• 🛡️ +1 DEF por nível do pet
+• Ex.: pet Nv10 = *+20 ATK e +10 DEF*
+
+😿 *Pet mal cuidado rende metade*
+Se ele estiver com fome, sono, sujo ou triste, o bônus cai pela metade.
+Cuide dele: *${p}pet comer*, *${p}pet brincar*, *${p}pet dormir*...
+
+🎨 *Figurinha de herói*
+Seu pet aparece vestindo sua armadura e segurando sua arma.
+Ela muda quando você troca de equipamento, ativa o *${p}escudo*, sobe de nível ou vira o 1º do rank 🏆.
+Sai na sua ficha (no máx. 1 a cada 10 min), ao subir de nível e ao vencer um duelo.
+
+Ainda sem pet? *${p}pet adotar gato Mingau* 🐱 ou *${p}pet adotar cachorro Rex* 🐶`;
+}
+
+function helpLimits(p) {
+  return `⏳ *TEMPOS, LIMITES E PROTEÇÕES*
+
+⏱️ *Tempo entre usos*
+• 🐗 Caçar: ${formatWait(COOLDOWNS.cacar)}
+• 💼 Trabalhar: ${formatWait(COOLDOWNS.trabalhar)}
+• ⚔️ Atacar: ${formatWait(COOLDOWNS.atacar)}
+
+📅 *Por dia* (vira à meia-noite de Brasília)
+• ${HUNTS_FULL_PER_DAY} caçadas com recompensa cheia; depois rendem ${Math.round(HUNT_TIRED_MULT * 100)}%
+• Caçar + trabalhar rendem no máximo *${fmt(PVE_GOLD_CAP)} gold* por dia (depois disso, só XP)
+• Máximo de ${PVP_MAX_PER_TARGET} duelos contra a *mesma pessoa* em 24h
+
+🛡️ *Proteções*
+• 🐣 Novatos (Nv1–${NOVICE_MAX_LEVEL}) não podem ser atacados. A proteção some no Nv${NOVICE_MAX_LEVEL + 1} ou quando você ataca alguém
+• ⚖️ Só dá para duelar com quem estiver até ${PVP_MAX_LEVEL_GAP} níveis de diferença
+• 💸 Ninguém perde mais de ${Math.round(DAILY_LOSS_RATE * 100)}% do gold por dia em duelos. Bateu o teto: ${formatWait(LOSS_PROTECTION)} de imunidade
+• 🛡️ Quem está com *${p}escudo* ou *${p}escudodivino* não pode ser atacado`;
+}
+
+function helpFishing(p) {
+  const odds = (rodId) => {
+    const o = rarityOdds(rodId);
+    return Object.keys(RARITIES).map((id) => `${RARITIES[id].emoji}${pct(o[id])}`).join(" ");
+  };
+  const rods = Object.values(RODS)
+    .map((r) => `${r.emoji} *${r.name}* · Nv${r.level} · ${fmt(r.price)} 🪙\n   ${odds(r.id)}`)
+    .join("\n");
+  const treasures = Object.keys(RARITIES)
+    .map((rarity) => {
+      const list = Object.values(SELLABLES).filter((t) => t.rarity === rarity);
+      const usable = { incomum: "🧪 Poção Menor", raro: "⚗️ Poção Maior, 🔥 Elixir", epico: "📜 Pergaminho" }[rarity];
+      const sellText = list.map((t) => `${t.emoji} ${t.name} (${fmt(t.sell)})`).join(", ");
+      return `${RARITIES[rarity].emoji} *${RARITIES[rarity].label}:* ${sellText}${usable ? ` · ${usable}` : ""}`;
+    })
+    .join("\n");
+
+  return `🎣 *PESCA DE TESOUROS*
+Quem joga RPG pode fisgar um *tesouro* junto com o peixe no *${p}peixe*!
+O peixe e o gold da pesca continuam iguais; o tesouro é bônus.
+
+🎣 *Varas* (*${p}r comprar mitica*) — chance por pescaria:
+🚫 *Sem vara* · ${odds(null)}
+${rods}
+
+💎 *Tesouros* (valor de venda em gold)
+${treasures}
+
+💰 *Vender:* *${p}r vender perola 2* · *${p}r vender tudo*
+🧪 Poções, elixir e pergaminho vão direto para a mochila (*${p}r usar*).
+🔁 Troque de vara com *${p}r equipar bambu*.`;
+}
+
+function helpJoin(p) {
+  return `🎟️ *COMO ENTRAR NO RPG*
+
+Para criar sua ficha de herói você precisa:
+🐾 *Ter um pet adotado* no grupo: *${p}pet adotar gato Mingau*
+🪙 *Ter pelo menos ${fmt(JOIN_MIN_GOLD)} gold* (veja em *${p}gold*)
+
+💡 O gold *não é cobrado*: é só para mostrar que você já joga no grupo.
+💸 Juntar gold: *${p}diario*, *${p}peixe*, *${p}pet* e conversar no grupo.
+
+Cumpriu tudo? Mande *${p}r entrar* e boa caçada! 🐗`;
+}
+
+function helpAdmin(p) {
+  return `🛠️ *RPG — ADMINS DO GRUPO*
+
+• *${p}r ligar* — liga o RPG neste grupo
+• *${p}r desligar* — desliga o RPG neste grupo
+
+📦 Desligar *não apaga nada*: nível, itens, equipamentos e gold continuam salvos. Ao ligar de novo, todo mundo continua de onde parou.
+🔕 Com o RPG desligado, o bot só avisa que ele está desligado.
+👮 Só admins do grupo (ou o dono do bot) podem ligar e desligar.`;
+}
+
+const HELP_TOPICS = {
+  combate: helpCombat, luta: helpCombat, cacar: helpCombat, caçar: helpCombat, atacar: helpCombat, duelo: helpCombat, hp: helpCombat, vida: helpCombat, nivel: helpCombat, nível: helpCombat,
+  loja: helpShop, comprar: helpShop, itens: helpShop, armas: helpShop, armaduras: helpShop, usar: helpShop, equipar: helpShop, mochila: helpShop,
+  pet: helpPet, mascote: helpPet, figurinha: helpPet, figurinhas: helpPet,
+  limites: helpLimits, limite: helpLimits, regras: helpLimits, tempo: helpLimits, protecao: helpLimits, proteção: helpLimits, trabalhar: helpLimits,
+  admin: helpAdmin, ligar: helpAdmin, desligar: helpAdmin,
+  pesca: helpFishing, pescar: helpFishing, peixe: helpFishing, vara: helpFishing, varas: helpFishing, tesouro: helpFishing, tesouros: helpFishing, vender: helpFishing,
+  entrar: helpJoin, requisitos: helpJoin, requisito: helpJoin, comecar: helpJoin, começar: helpJoin, jogar: helpJoin,
+};
+
+// ───────────────────────── TEXTOS ─────────────────────────
+function xpBar(xp, need) {
+  const filled = Math.max(0, Math.min(10, Math.round((xp / need) * 10)));
+  return "▰".repeat(filled) + "▱".repeat(10 - filled);
+}
+
+function levelUpLine(levelsUp, level) {
+  if (!levelsUp) return "";
+  return `\n🎉 *SUBIU DE NÍVEL!* Agora é *Nv.${level}* (HP cheio 💚)`;
+}
+
+function fichaText(hero, playerId, now, p) {
+  const stats = statsOf(hero, now);
+  const account = getAccount(hero.grupo, playerId, now);
+  const cds = cooldownsOf(hero, now);
+  const need = xpToNext(hero.level);
+  const ready = (ms) => (ms > 0 ? formatWait(ms) : "pronto ✅");
+
+  const gear = [
+    stats.weapon ? `${stats.weapon.emoji} ${stats.weapon.name}` : "🖐️ sem arma",
+    stats.armor ? `${stats.armor.emoji} ${stats.armor.name}` : "👕 sem armadura",
+    RODS[hero.rod] ? `${RODS[hero.rod].emoji} ${RODS[hero.rod].name}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  let petLine = `🐾 Sem pet — adote no *${p}pet* para ganhar bônus`;
+  if (stats.pet.pet) {
+    const sp = SPECIES[stats.pet.pet.especie];
+    petLine = `🐾 ${sp?.emoji || ""} ${stats.pet.pet.nome} Nv.${stats.pet.pet.nivel} (+${stats.pet.atk}🗡️ +${stats.pet.def}🛡️)${stats.pet.weak ? " 😿 rendendo metade" : ""}`;
+  }
+
+  const buffs = [];
+  if (stats.fury) buffs.push(`🔥 Fúria (${formatWait(hero.buffs.furia - now)})`);
+  if (stats.wisdom) buffs.push(`📜 Sabedoria (${formatWait(hero.buffs.sabedoria - now)})`);
+  if ((hero.protectedUntil || 0) > now) buffs.push(`🛡️ Imune a duelos (${formatWait(hero.protectedUntil - now)})`);
+  if (account.divineShielded) buffs.push("✨ Escudo divino");
+  else if (account.shielded) buffs.push("🛡️ Escudo");
+  if (hero.novato && hero.level <= NOVICE_MAX_LEVEL) buffs.push("🐣 Novato (protegido)");
+
+  return `⚔️ *Herói ${at(playerId)}* — Nv.${hero.level}
+✨ XP ${fmt(hero.xp)}/${fmt(need)} ${xpBar(hero.xp, need)}
+❤️ ${fmt(stats.hp)}/${fmt(stats.maxHp)} · 🗡️ ${fmt(stats.atk)} · 🛡️ ${fmt(stats.def)}
+🎒 ${gear}
+${petLine}
+🪙 ${fmt(account.gold)} gold · 🏆 ${hero.pvp.vitorias}V / ${hero.pvp.derrotas}D
+⏳ 🐗 ${ready(cds.cacar)} · 💼 ${ready(cds.trabalhar)} · ⚔️ ${ready(cds.atacar)}${buffs.length ? `\n${buffs.join(" · ")}` : ""}`;
+}
+
+function shopText(category, hero, p) {
+  const owned = (list, id) => hero?.owned?.[list]?.includes(id);
+  const line = (item, list, extra) => {
+    const status = owned(list, item.id) ? "✅" : hero && hero.level < item.level ? "🔒" : "🛒";
+    return `${status} ${item.emoji} *${item.name}* · Nv${item.level} · ${fmt(item.price)} 🪙 · ${extra}`;
+  };
+
+  const weapons = () =>
+    `🗡️ *ARMAS*\n${Object.values(WEAPONS).map((w) => line(w, "armas", `+${w.atk} ATK`)).join("\n")}`;
+  const armors = () =>
+    `🛡️ *ARMADURAS*\n${Object.values(ARMORS).map((a) => line(a, "armaduras", `+${a.def} DEF${a.hp ? ` +${a.hp} HP` : ""}`)).join("\n")}`;
+  const items = () =>
+    `🧪 *ITENS*\n${Object.values(ITEMS).map((i) => `🛒 ${i.emoji} *${i.name}* · ${fmt(i.price)} 🪙 · ${i.text}`).join("\n")}`;
+  const rods = () =>
+    `🎣 *VARAS DE PESCA*\n${Object.values(RODS).map((r) => line(r, "varas", `${pct(r.chance)} de tesouro`)).join("\n")}`;
+
+  const footer = `\n\n🛒 *${p}r comprar <nome>* · ✅ já tem · 🔒 nível baixo\n📚 Detalhes: *${p}r ajuda loja*`;
+
+  if (category.startsWith("arma") && !category.startsWith("armad")) return `🏪 ${weapons()}${footer}`;
+  if (category.startsWith("armad")) return `🏪 ${armors()}${footer}`;
+  if (category.startsWith("ite") || category.startsWith("poc") || category.startsWith("con")) return `🏪 ${items()}${footer}`;
+  if (category.startsWith("var") || category.startsWith("pesc")) return `🏪 ${rods()}${footer}\n🎣 Chances e tesouros: *${p}r ajuda pesca*`;
+  return `🏪 *LOJA DO RPG*\n\n${weapons()}\n\n${armors()}\n\n${items()}\n\n${rods()}${footer}`;
+}
+
+function backpackText(hero, playerId, p) {
+  const weapons = hero.owned.armas.map((id) => `${WEAPONS[id].emoji} ${WEAPONS[id].name}${hero.weapon === id ? " (equipada)" : ""}`);
+  const armors = hero.owned.armaduras.map((id) => `${ARMORS[id].emoji} ${ARMORS[id].name}${hero.armor === id ? " (equipada)" : ""}`);
+  const items = Object.entries(hero.inventory || {}).map(([id, qty]) => `${ITEMS[id]?.emoji || "📦"} ${ITEMS[id]?.name || id} ×${qty}`);
+  const rods = hero.owned.varas.map((id) => `${RODS[id].emoji} ${RODS[id].name}${hero.rod === id ? " (equipada)" : ""}`);
+  const treasures = Object.entries(hero.tesouros || {}).map(([id, qty]) => `${SELLABLES[id]?.emoji || "💎"} ${SELLABLES[id]?.name || id} ×${qty}`);
+  const treasureValue = Object.entries(hero.tesouros || {}).reduce((sum, [id, qty]) => sum + (SELLABLES[id]?.sell || 0) * qty, 0);
+
+  return `🎒 *Mochila de ${at(playerId)}*
+🗡️ ${weapons.length ? weapons.join(" · ") : "nenhuma arma"}
+🛡️ ${armors.length ? armors.join(" · ") : "nenhuma armadura"}
+🎣 ${rods.length ? rods.join(" · ") : "nenhuma vara"}
+🧪 ${items.length ? items.join(" · ") : "nenhum item"}
+💎 ${treasures.length ? `${treasures.join(" · ")} (vale ${fmt(treasureValue)} 🪙)` : "nenhum tesouro"}
+💡 *${p}r usar pocao* · *${p}r equipar <nome>* · *${p}r vender tudo*`;
+}
+
+// ───────────────────────── COMANDO ─────────────────────────
+export default {
+  name: "rpg",
+  description: "RPG do grupo: cace, trabalhe, duele, compre equipamentos e suba no rank!",
+  commands: ["rpg", "r"],
+  usage: `${PREFIX}r ajuda`,
+  /**
+   * @param {CommandHandleProps} props
+   */
+  handle: async ({
+    fullArgs,
+    isGroup,
+    prefix,
+    remoteJid,
+    sendReply,
+    sendStickerFromFile,
+    socket,
+    userLid,
+    webMessage,
+  }) => {
+    if (!isGroup) {
+      throw new WarningError("O RPG só funciona em grupos! ⚔️");
+    }
+
+    const playerId = await getSenderPlayerId(socket, webMessage);
+    if (!playerId) return;
+
+    const p = prefix || PREFIX;
+    const words = splitWords(fullArgs);
+    const typed = (words[0] || "").toLowerCase();
+    const hasMention = typed.startsWith("@");
+    const sub = hasMention ? "ficha" : SUBCOMMANDS[typed] || (typed ? null : "ficha");
+    const now = Date.now();
+
+    const canManage = async () => {
+      const key = webMessage?.key || {};
+      if (await isAdmin({ remoteJid, userLid, socket })) return true;
+      return isGeneralAdmin(
+        socket,
+        [userLid, key.participant, key.participantAlt].filter((jid) => jid && !String(jid).endsWith("@g.us")),
+      );
+    };
+
+    // ── ligar / desligar (admin) ──
+    if (sub === "ligar" || sub === "desligar") {
+      if (!(await canManage())) {
+        throw new WarningError("👮 Só admins do grupo podem ligar ou desligar o RPG.");
+      }
+      if (sub === "ligar") {
+        activateRpgGroup(remoteJid);
+        return sendReply(
+          `⚔️ *RPG LIGADO!* ⚔️\nQue comecem as caçadas! Todo mundo pode jogar agora.\n🚀 Comece com *${p}r cacar* · Tudo em *${p}r ajuda*`,
+        );
+      }
+      deactivateRpgGroup(remoteJid);
+      return sendReply(`💤 RPG desligado neste grupo.\nNada foi apagado: ao ligar de novo, todos continuam de onde pararam.`);
+    }
+
+    const active = isActiveRpgGroup(remoteJid);
+
+    // ── ajuda (funciona mesmo desligado) ──
+    if (sub === "ajuda") {
+      const topic = HELP_TOPICS[(words[1] || "").toLowerCase()];
+      const text = topic ? topic(p) : helpMain(p);
+      const off = active ? "" : `\n\n💤 _O RPG está desligado neste grupo. Um admin liga com *${p}r ligar*._`;
+      return sendReply(text + off);
+    }
+
+    if (!active) {
+      return sendReply(`💤 O RPG está desligado neste grupo. Um admin pode ligar com *${p}r ligar*.\n📚 Veja como funciona: *${p}r ajuda*`);
+    }
+
+    if (!sub) {
+      throw new WarningError(`🤔 Não conheço *${p}r ${typed}*. Veja os comandos em *${p}r ajuda*`);
+    }
+
+    // ── requisitos para entrar (pet adotado + gold mínimo) ──
+    const requirementsText = (check) => {
+      const petLine = check.hasPet ? "✅ Pet adotado" : `❌ Pet adotado → *${p}pet adotar gato Mingau*`;
+      const goldLine =
+        check.gold >= check.minGold
+          ? `✅ ${fmt(check.minGold)} gold (você tem ${fmt(check.gold)})`
+          : `❌ ${fmt(check.minGold)} gold → você tem *${fmt(check.gold)}* (faltam ${fmt(check.minGold - check.gold)})`;
+      return `🎟️ *Você ainda não pode entrar no RPG, ${at(playerId)}!*
+${petLine}
+${goldLine}
+💡 O gold não é cobrado. Junte com *${p}diario*, *${p}peixe* e *${p}pet* · Mais em *${p}r ajuda entrar*`;
+    };
+
+    const NEEDS_HERO = ["cacar", "trabalhar", "atacar", "comprar", "equipar", "usar", "mochila", "vender"];
+    if (NEEDS_HERO.includes(sub) && !hasHero(remoteJid, playerId)) {
+      const check = eligibility(remoteJid, playerId, now);
+      if (!check.ok) return sendReply(requirementsText(check), [playerId]);
+    }
+
+    // ── figurinhas ──
+    const sendHeroSticker = async (id, pose) => {
+      const hero = loadHero(remoteJid, id, Date.now());
+      if (!hero) return;
+      const stats = statsOf(hero, Date.now());
+      if (!stats.pet.pet) return;
+
+      const account = getAccount(remoteJid, id);
+      const champion = getRanking(remoteJid)[0]?.hero.jogador === id;
+      let file = null;
+      try {
+        const { buffer } = await renderHeroSticker({
+          pet: stats.pet.pet,
+          weapon: hero.weapon,
+          armor: hero.armor,
+          shield: account.shielded,
+          divine: account.divineShielded,
+          champion,
+          pose,
+          heroLevel: hero.level,
+        });
+        file = await addStickerMetadata(buffer, {
+          username: `⚔️ ${stats.pet.pet.nome} · Herói Nv.${hero.level}`,
+          botName: `${BOT_EMOJI} RPG do grupo`,
+        });
+        await sendStickerFromFile(file);
+      } catch (error) {
+        // Figurinha é enfeite: se falhar, o texto sai do mesmo jeito.
+        console.error("[rpg] figurinha falhou:", error?.message || error);
+      } finally {
+        if (file && fs.existsSync(file)) fs.unlinkSync(file);
+      }
+    };
+
+    const welcome = (created) =>
+      created ? `🎊 *Bem-vindo ao RPG, ${at(playerId)}!* Sua ficha foi criada.\n` : "";
+
+    switch (sub) {
+      // ── ficha ──
+      case "ficha": {
+        let targetId = playerId;
+        if (hasMention || words[0]) {
+          const target = await getTargetPlayerId(socket, webMessage, words[0]);
+          if (target) targetId = target;
+        }
+
+        if (targetId !== playerId) {
+          const other = loadHero(remoteJid, targetId, now);
+          if (!other) throw new WarningError(`${at(targetId)} ainda não joga RPG. Chama pra *${p}r entrar*! 🐗`);
+          if (takeStickerSlot(remoteJid, targetId, now)) await sendHeroSticker(targetId, "normal");
+          return sendReply(`🔎 ${fichaText(other, targetId, now, p)}`, [targetId]);
+        }
+
+        const { hero, created, blocked } = getOrCreateHero(remoteJid, playerId, now);
+        if (!hero) return sendReply(requirementsText(blocked), [playerId]);
+        if (takeStickerSlot(remoteJid, playerId, now)) await sendHeroSticker(playerId, "normal");
+        const tip = created
+          ? `\n\n🚀 Próximos passos: *${p}r loja* (compre adaga e couro) e *${p}r cacar*\n📚 Tudo em *${p}r ajuda*`
+          : "";
+        return sendReply(welcome(created) + fichaText(hero, playerId, now, p) + tip, [playerId]);
+      }
+
+      // ── caçar ──
+      case "cacar": {
+        const result = hunt(remoteJid, playerId, now);
+        if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+
+        if (result.outcome === "COOLDOWN") {
+          throw new WarningError(`⏳ Você ainda está se recuperando da última caçada. Volte em *${formatWait(result.waitMs)}*.`);
+        }
+        if (result.outcome === "TOO_WEAK") {
+          throw new WarningError(
+            `🤕 Você está fraco demais pra caçar (❤️ ${fmt(result.hp)}/${fmt(result.maxHp)}).\nUse *${p}r usar pocao* ou espere *${formatWait(result.regenMs)}*.`,
+          );
+        }
+
+        const m = `${result.monster.emoji} *${result.monster.name}*`;
+        if (result.outcome === "DEFEAT") {
+          return sendReply(
+            `💀 *DERROTA!* ${at(playerId)} enfrentou ${m} e ${pick(FAIL_HUNT)}\n❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · Gold intacto. Descanse ou use *${p}r usar pocao*\n💡 Equipamento melhor ajuda: *${p}r loja*`,
+            [playerId],
+          );
+        }
+        if (result.outcome === "ESCAPED") {
+          return sendReply(
+            `💨 ${m} aguentou o tranco e *fugiu*!\n❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · Sem recompensa desta vez.\n💡 Mais ATK resolve: *${p}r loja armas*`,
+            [playerId],
+          );
+        }
+
+        const lines = [
+          `🐗 *VITÓRIA!* ${at(playerId)} derrotou ${m}${result.crits ? " com golpe crítico 💥" : ""}`,
+          `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · ❤️ ${fmt(result.hp)}/${fmt(result.maxHp)}`,
+        ];
+        if (result.chest) lines.push(`🎁 Achou um baú: *${result.chest.emoji} ${result.chest.name}*!`);
+        if (result.tired) lines.push(`😮‍💨 Já passou de ${HUNTS_FULL_PER_DAY} caçadas hoje: recompensa reduzida.`);
+        else if (result.capped) lines.push(`📅 Bateu o teto de ${fmt(PVE_GOLD_CAP)} gold do dia em PvE. Agora só XP.`);
+
+        if (result.levelsUp) await sendHeroSticker(playerId, "vitoria");
+        return sendReply(lines.join("\n") + levelUpLine(result.levelsUp, result.level), [playerId]);
+      }
+
+      // ── trabalhar ──
+      case "trabalhar": {
+        const result = work(remoteJid, playerId, now);
+        if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+        if (result.outcome === "COOLDOWN") {
+          throw new WarningError(`⏳ Expediente encerrado! Volte ao trabalho em *${formatWait(result.waitMs)}*.`);
+        }
+        const job = pick(["vigiou a muralha 🏰", "forjou ferraduras ⚒️", "entregou cartas a cavalo 🐎", "colheu ervas raras 🌿", "escoltou uma caravana 🛒"]);
+        const lines = [`💼 ${at(playerId)} ${job}`, `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · Saldo: ${fmt(result.total)}`];
+        if (result.capped) lines.push(`📅 Teto de ${fmt(PVE_GOLD_CAP)} gold do dia em PvE atingido.`);
+        if (result.levelsUp) await sendHeroSticker(playerId, "vitoria");
+        return sendReply(lines.join("\n") + levelUpLine(result.levelsUp, result.level), [playerId]);
+      }
+
+      // ── atacar ──
+      case "atacar": {
+        const targetId = await getTargetPlayerId(socket, webMessage, words[1]);
+        if (!targetId) {
+          throw new WarningError(`⚔️ Marque quem você quer desafiar! Ex.: *${p}r atacar @fulano* (ou responda a mensagem da pessoa).`);
+        }
+
+        const result = attack(remoteJid, playerId, targetId, now);
+        if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+        const t = at(targetId);
+
+        switch (result.outcome) {
+          case "SELF":
+            throw new WarningError("🤨 Você não pode duelar consigo mesmo!");
+          case "TARGET_NOT_PLAYING":
+            throw new WarningError(`${t} ainda não joga RPG. Chama pra *${p}r entrar*! 🐗`);
+          case "COOLDOWN":
+            throw new WarningError(`⏳ Recuperando o fôlego! Próximo duelo em *${formatWait(result.waitMs)}*.`);
+          case "TOO_WEAK":
+            throw new WarningError(`🤕 Você está fraco demais pra duelar (❤️ ${fmt(result.hp)}/${fmt(result.maxHp)}). Use *${p}r usar pocao* ou espere *${formatWait(result.regenMs)}*.`);
+          case "TARGET_NOVICE":
+            throw new WarningError(`🐣 ${t} é novato (Nv${result.level}) e está protegido até o Nv${NOVICE_MAX_LEVEL + 1}.`);
+          case "LEVEL_GAP":
+            throw new WarningError(`⚖️ Diferença de nível grande demais (você Nv${result.myLevel}, ${t} Nv${result.targetLevel}). Máximo: ${PVP_MAX_LEVEL_GAP}.`);
+          case "TARGET_PROTECTED":
+            throw new WarningError(`🛡️ ${t} já perdeu demais hoje e está imune a duelos por *${formatWait(result.waitMs)}*.`);
+          case "TARGET_SHIELDED":
+            throw new WarningError(`🛡️ ${t} está com escudo ativo. Duelo bloqueado!`);
+          case "TARGET_KO":
+            throw new WarningError(`😵 ${t} está nocauteado. Deixa ele se recuperar!`);
+          case "TARGET_LIMIT":
+            throw new WarningError(`🔁 Você já duelou ${PVP_MAX_PER_TARGET}x com ${t} nas últimas 24h. Libera em *${formatWait(result.waitMs)}*.`);
+          default:
+            break;
+        }
+
+        const winner = at(result.winnerId);
+        const loser = at(result.loserId);
+        const crit = result.crits ? " 💥 com crítico" : "";
+        const lines = [
+          result.outcome === "WIN"
+            ? `⚔️ *DUELO!* ${at(playerId)} desafiou ${t} e *VENCEU*${crit}! 🏆`
+            : `⚔️ *DUELO!* ${at(playerId)} desafiou ${t} e *PERDEU*! 😵 O feitiço virou contra o feiticeiro`,
+          `🪙 ${winner} levou *${fmt(result.stolen)} gold* de ${loser} · ✨ +${result.xp} XP`,
+          `❤️ ${at(playerId)} ${fmt(result.attackerHp)}/${fmt(result.attackerMaxHp)} · ${t} ${fmt(result.targetHp)}/${fmt(result.targetMaxHp)}`,
+        ];
+        if (result.loserProtected) lines.push(`🛡️ ${loser} bateu o teto de perdas do dia: imune por ${formatWait(LOSS_PROTECTION)}.`);
+
+        await sendHeroSticker(result.winnerId, result.levelsUp ? "vitoria" : "ataque");
+        return sendReply(
+          lines.join("\n") + (result.levelsUp ? `\n🎉 ${winner} *subiu para Nv.${result.winnerLevel}*!` : ""),
+          [playerId, targetId],
+        );
+      }
+
+      // ── loja ──
+      case "loja": {
+        const hero = loadHero(remoteJid, playerId, now);
+        return sendReply(shopText((words[1] || "").toLowerCase(), hero, p));
+      }
+
+      case "comprar": {
+        const rest = words.slice(1);
+        if (!rest.length) throw new WarningError(`🛒 O que você quer comprar? Ex.: *${p}r comprar adaga* · Veja a *${p}r loja*`);
+        let qty = 1;
+        if (rest.length > 1 && /^\d+$/.test(rest[rest.length - 1])) qty = Number(rest.pop());
+
+        const result = buy(remoteJid, playerId, rest.join(" "), qty, now);
+        switch (result.outcome) {
+          case "UNKNOWN":
+            throw new WarningError(`🤔 Não achei *${rest.join(" ")}* na loja. Veja os nomes em *${p}r loja*`);
+          case "NOT_FOR_SALE":
+            throw new WarningError(`🎣 ${result.item.emoji} *${result.item.name}* não se compra: só se pesca no *${p}peixe*! Veja *${p}r ajuda pesca*`);
+          case "NOT_ELIGIBLE":
+            return sendReply(requirementsText(result), [playerId]);
+          case "ALREADY_OWNED":
+            throw new WarningError(`✅ Você já tem ${result.item.emoji} *${result.item.name}*. Para usar: *${p}r equipar ${result.item.id}*`);
+          case "LOW_LEVEL":
+            throw new WarningError(`🔒 ${result.item.emoji} *${result.item.name}* exige Nv${result.item.level} (você é Nv${result.level}). Cace mais! 🐗`);
+          case "NO_GOLD":
+            throw new WarningError(`💸 Falta gold! Custa *${fmt(result.price)}* e você tem *${fmt(result.have)}*.\n💡 Ganhe com *${p}r cacar* e *${p}r trabalhar*`);
+          default: {
+            const what =
+              result.kind === "item"
+                ? `${result.qty}× ${result.item.emoji} *${result.item.name}*`
+                : `${result.item.emoji} *${result.item.name}* (já equipada)`;
+            const next =
+              result.kind === "item"
+                ? `\n💡 Use com *${p}r usar ${result.item.id}*`
+                : result.kind === "vara"
+                  ? `\n🎣 Agora pesque com *${p}peixe* e veja o que vem! Chances: *${p}r ajuda pesca*`
+                  : "";
+            return sendReply(`🛍️ ${at(playerId)} comprou ${what} por *${fmt(result.price)} gold*.\n🪙 Saldo: ${fmt(result.total)}${next}`, [playerId]);
+          }
+        }
+      }
+
+      case "equipar": {
+        const name = words.slice(1).join(" ");
+        if (!name) throw new WarningError(`🔁 Ex.: *${p}r equipar adaga* · Veja o que você tem em *${p}r mochila*`);
+        const result = equip(remoteJid, playerId, name, now);
+        if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é arma, armadura nem vara. Veja *${p}r mochila*`);
+        if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+        if (result.outcome === "NOT_OWNED") throw new WarningError(`🛒 Você ainda não tem ${result.item.emoji} *${result.item.name}*. Compre: *${p}r comprar ${result.item.id}*`);
+        return sendReply(`🔁 Equipado: ${result.item.emoji} *${result.item.name}*`);
+      }
+
+      case "usar": {
+        const name = words.slice(1).join(" ");
+        if (!name) throw new WarningError(`🧪 Ex.: *${p}r usar pocao* · Veja seus itens em *${p}r mochila*`);
+        const result = useItem(remoteJid, playerId, name, now);
+        if (result.outcome === "TREASURE") throw new WarningError(`💎 ${result.item.emoji} *${result.item.name}* é tesouro: venda com *${p}r vender ${result.item.id}*`);
+        if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é um item usável. Itens: pocao, pocaomaior, elixir, pergaminho`);
+        if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+        if (result.outcome === "NONE") throw new WarningError(`🎒 Você não tem ${result.item.emoji} *${result.item.name}*. Compre: *${p}r comprar ${result.item.id}*`);
+        if (result.outcome === "FULL_HP") throw new WarningError("💚 Seu HP já está cheio! Guarde a poção para depois.");
+        const effect = result.item.heal
+          ? `❤️ HP: ${fmt(result.hp)}/${fmt(result.maxHp)}`
+          : `⏳ Ativo por ${formatWait(result.buffUntil - now)}`;
+        return sendReply(`${result.item.emoji} ${at(playerId)} usou *${result.item.name}*! ${effect}\n🎒 Restam: ${result.left}`, [playerId]);
+      }
+
+      case "vender": {
+        const rest = words.slice(1);
+        if (!rest.length) throw new WarningError(`💰 Ex.: *${p}r vender perola* · *${p}r vender tudo* · Veja seus tesouros em *${p}r mochila*`);
+        let qty = 1;
+        if (rest.length > 1 && /^\d+$/.test(rest[rest.length - 1])) qty = Number(rest.pop());
+
+        const result = sell(remoteJid, playerId, rest.join(" "), qty, now);
+        switch (result.outcome) {
+          case "NOT_ELIGIBLE":
+            return sendReply(requirementsText(result), [playerId]);
+          case "NOTHING":
+            throw new WarningError(`🎒 Você não tem tesouros para vender. Pesque com *${p}peixe*! 🎣`);
+          case "UNKNOWN":
+            throw new WarningError(`🤔 Não conheço *${rest.join(" ")}*. Veja seus tesouros em *${p}r mochila*`);
+          case "NOT_SELLABLE":
+            throw new WarningError(`🚫 A loja só compra *tesouros da pesca*. ${result.item.emoji} *${result.item.name}* não se vende.`);
+          case "NONE":
+            throw new WarningError(`🎒 Você não tem ${result.item.emoji} *${result.item.name}*.`);
+          default: {
+            const list = result.sold.map(({ item, qty: n }) => `${n}× ${item.emoji} ${item.name}`).join(", ");
+            return sendReply(`💰 ${at(playerId)} vendeu ${list} por *${fmt(result.gold)} gold*!\n🪙 Saldo: ${fmt(result.total)}`, [playerId]);
+          }
+        }
+      }
+
+      case "mochila": {
+        const { hero, blocked } = getOrCreateHero(remoteJid, playerId, now);
+        if (!hero) return sendReply(requirementsText(blocked), [playerId]);
+        return sendReply(backpackText(hero, playerId, p), [playerId]);
+      }
+
+      case "rank": {
+        const ranking = getRanking(remoteJid, now).slice(0, 10);
+        if (!ranking.length) return sendReply(`🏆 Ninguém joga RPG ainda! Seja o primeiro: *${p}r cacar* 🐗`);
+        const lines = ranking.map(
+          ({ hero, power }, index) =>
+            `${MEDALS[index] || `*${index + 1}.*`} ${at(hero.jogador)} · Nv.${hero.level} · 💪 ${fmt(power)} · 🏆 ${hero.pvp.vitorias}V`,
+        );
+        return sendReply(
+          `🏆 *RANKING DO RPG* 🏆\n💪 Poder = Nível×100 + ATK + DEF\n\n${lines.join("\n")}`,
+          ranking.map(({ hero }) => hero.jogador),
+        );
+      }
+
+      default:
+        return sendReply(helpMain(p));
+    }
+  },
+};
+
