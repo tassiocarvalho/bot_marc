@@ -20,15 +20,21 @@ import {
   BOSS_XP_MULT,
   COOLDOWNS,
   DAILY_LOSS_RATE,
+  DEATH_ON_DEFEAT_CHANCE,
   HUNTS_FULL_PER_DAY,
   HUNT_TIRED_MULT,
   HUNT_ZONES,
   ITEMS,
   JOIN_MIN_GOLD,
   LOSS_PROTECTION,
+  LOW_ENERGY_WARN,
+  LOW_HP_WARN,
   MIN_HP_TO_FIGHT,
   NOVICE_MAX_LEVEL,
   PVE_GOLD_CAP,
+  REVIVE_FREE_HP,
+  REVIVE_FREE_MS,
+  REVIVE_POTION_HP,
   PVP_MAX_LEVEL_GAP,
   PVP_MAX_PER_TARGET,
   PVP_STEAL_CAP,
@@ -173,6 +179,13 @@ function helpCombat(p) {
 • Vitória: gold + XP · 5% de chance de *baú* 🎁
 • Derrota: não perde gold, só HP
 • Se o monstro aguentar as 8 rodadas, ele *foge*
+
+☠️ *Morte e ressurreição*
+• Toda derrota numa caçada tem *${Math.round(DEATH_ON_DEFEAT_CHANCE * 100)}% de chance* de *matar* seu pet
+• Pet *morto* não caça, não trabalha e não duela
+• Volta de dois jeitos: *${p}r usar reviver* 💗 (poção cara, pra não abusar) ou esperando *${formatWait(REVIVE_FREE_MS)}* pra ressuscitar sozinho com ${Math.round(REVIVE_FREE_HP * 100)}% do HP
+• 💗 A *Poção de Ressuscitar* devolve ${Math.round(REVIVE_POTION_HP * 100)}% do HP na hora — guarde uma pra emergência!
+• 🎁 Dá pra *achar poções* em baús de caçada e no expediente do trabalho
 
 ⚔️ *Duelo* (*${p}r atacar @fulano*)
 • Até 6 rodadas; você bate primeiro
@@ -410,6 +423,21 @@ const placeOf = (hero) => {
   return `${place.emoji} ${place.name}`;
 };
 
+/** Avisos do sistema sobre o estado do pet (morto, machucado, sem fôlego). */
+function petAlert(stats, p, dead = false) {
+  if (dead) {
+    return `\n💀 Seu pet está *MORTO*! Reviva com *${p}r usar reviver* (poção cara) ou espere ele voltar sozinho.`;
+  }
+  const parts = [];
+  if (stats.hp <= stats.maxHp * LOW_HP_WARN) {
+    parts.push(`🤕 Seu pet está *machucado* (❤️ ${fmt(stats.hp)}/${fmt(stats.maxHp)}) — cure com *${p}r usar pocao* ou descanse`);
+  }
+  if (stats.energy <= stats.maxEnergy * LOW_ENERGY_WARN) {
+    parts.push(`😮‍💨 Seu pet está *sem fôlego* (⚡ ${fmt(stats.energy)}/${fmt(stats.maxEnergy)}) — descanse ou *${p}r usar energia*`);
+  }
+  return parts.length ? `\n${parts.join("\n")}` : "";
+}
+
 function fichaText(hero, playerId, now, p) {
   const stats = statsOf(hero, now);
   const account = getAccount(hero.grupo, playerId, now);
@@ -453,7 +481,7 @@ function fichaText(hero, playerId, now, p) {
 🗺️ Caça: ${zoneOf(hero)} · Trabalho: ${placeOf(hero)}
 ${petLine}
 🪙 ${fmt(account.gold)} gold · 🏆 ${hero.pvp.vitorias}V / ${hero.pvp.derrotas}D
-⚔️ Duelo: ${ready(cds.atacar)}${buffs.length ? `\n${buffs.join(" · ")}` : ""}`;
+⚔️ Duelo: ${ready(cds.atacar)}${buffs.length ? `\n${buffs.join(" · ")}` : ""}${petAlert(stats, p, hero.dead)}`;
 }
 
 function shopText(category, hero, p) {
@@ -659,6 +687,11 @@ ${goldLine}
       case "cacar": {
         const result = hunt(remoteJid, playerId, now, words.slice(1).join(" "));
         if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+        if (result.outcome === "DEAD") {
+          throw new WarningError(
+            `💀 Seu pet está *morto* e não pode caçar!\nReviva com *${p}r usar reviver* 💗 ou espere *${formatWait(result.reviveMs)}* pra ele voltar sozinho.`,
+          );
+        }
         if (result.outcome === "UNKNOWN_ZONE") {
           throw new WarningError(`🗺️ Não achei a área *${result.text}*. Veja o mapa em *${p}r lugares*`);
         }
@@ -683,8 +716,14 @@ ${goldLine}
         const where = `${result.zone.emoji} _${result.zone.name}_ — ${at(playerId)} ${pick(result.zone.intro)}...`;
         const bossAlert = result.boss ? `\n🚨 *O CHEFE DA ÁREA APARECEU!* 🚨` : "";
         if (result.outcome === "DEFEAT") {
+          if (result.died) {
+            return sendReply(
+              `${where}${bossAlert}\n☠️ *SEU PET MORREU!* ${m} foi forte demais e derrubou seu herói de vez.\n💀 Pra voltar à luta: *${p}r usar reviver* 💗 (poção cara) ou espere *${formatWait(result.reviveMs)}* pra ele ressuscitar sozinho.\n💡 Gold intacto. Equipamento melhor evita tragédias: *${p}r loja*`,
+              [playerId],
+            );
+          }
           return sendReply(
-            `${where}${bossAlert}\n💀 *DERROTA!* Enfrentou ${m} e ${pick(FAIL_HUNT)}\n❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · Gold intacto. Descanse ou use *${p}r usar pocao*\n💡 Equipamento melhor ajuda: *${p}r loja*`,
+            `${where}${bossAlert}\n💀 *DERROTA!* Enfrentou ${m} e ${pick(FAIL_HUNT)}\n❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · Gold intacto. Descanse ou use *${p}r usar pocao*\n💡 Equipamento melhor ajuda: *${p}r loja*${petAlert(result, p)}`,
             [playerId],
           );
         }
@@ -705,13 +744,21 @@ ${goldLine}
         else if (result.capped) lines.push(`📅 Bateu o teto de ${fmt(PVE_GOLD_CAP)} gold do dia em PvE. Agora só XP.`);
 
         if (result.levelsUp || result.boss) await sendHeroSticker(playerId, "vitoria");
-        return sendReply(lines.join("\n") + levelUpLine(result.levelsUp, result.level, result.unlocked, p), [playerId]);
+        return sendReply(
+          lines.join("\n") + levelUpLine(result.levelsUp, result.level, result.unlocked, p) + petAlert(result, p),
+          [playerId],
+        );
       }
 
       // ── trabalhar ──
       case "trabalhar": {
         const result = work(remoteJid, playerId, now, words.slice(1).join(" "));
         if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
+        if (result.outcome === "DEAD") {
+          throw new WarningError(
+            `💀 Seu pet está *morto* e não pode trabalhar!\nReviva com *${p}r usar reviver* 💗 ou espere *${formatWait(result.reviveMs)}* pra ele voltar sozinho.`,
+          );
+        }
         if (result.outcome === "UNKNOWN_PLACE") {
           throw new WarningError(`🗺️ Não achei o lugar *${result.text}*. Veja o mapa em *${p}r lugares*`);
         }
@@ -737,7 +784,10 @@ ${goldLine}
         if (result.found) lines.push(`🎁 Achou no expediente: *${result.found.emoji} ${result.found.name}*!`);
         if (result.capped) lines.push(`📅 Teto de ${fmt(PVE_GOLD_CAP)} gold do dia em PvE atingido.`);
         if (result.levelsUp) await sendHeroSticker(playerId, "vitoria");
-        return sendReply(lines.join("\n") + levelUpLine(result.levelsUp, result.level, result.unlocked, p), [playerId]);
+        return sendReply(
+          lines.join("\n") + levelUpLine(result.levelsUp, result.level, result.unlocked, p) + petAlert(result, p),
+          [playerId],
+        );
       }
 
       // ── mapa ──
@@ -758,6 +808,10 @@ ${goldLine}
         const t = at(targetId);
 
         switch (result.outcome) {
+          case "DEAD":
+            throw new WarningError(
+              `💀 Seu pet está *morto* e não pode duelar!\nReviva com *${p}r usar reviver* 💗 ou espere *${formatWait(result.reviveMs)}* pra ele voltar sozinho.`,
+            );
           case "SELF":
             throw new WarningError("🤨 Você não pode duelar consigo mesmo!");
           case "TARGET_NOT_PLAYING":
@@ -858,13 +912,16 @@ ${goldLine}
         if (!name) throw new WarningError(`🧪 Ex.: *${p}r usar pocao* · Veja seus itens em *${p}r mochila*`);
         const result = useItem(remoteJid, playerId, name, now);
         if (result.outcome === "TREASURE") throw new WarningError(`💎 ${result.item.emoji} *${result.item.name}* é tesouro: venda com *${p}r vender ${result.item.id}*`);
-        if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é um item usável. Itens: pocao, pocaomaior, energia, elixir, pergaminho`);
+        if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é um item usável. Itens: pocao, pocaomaior, energia, reviver, elixir, pergaminho`);
         if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
         if (result.outcome === "NONE") throw new WarningError(`🎒 Você não tem ${result.item.emoji} *${result.item.name}*. Compre: *${p}r comprar ${result.item.id}*`);
+        if (result.outcome === "NOT_DEAD") throw new WarningError(`💗 Seu pet está *vivo*! Guarde a *${result.item.name}* para uma emergência de verdade.`);
+        if (result.outcome === "DEAD_USE") throw new WarningError(`💀 Seu pet está *morto* — ${result.item.emoji} *${result.item.name}* não funciona nele. Use *${p}r usar reviver* 💗 pra ressuscitar primeiro.`);
         if (result.outcome === "FULL_HP") throw new WarningError("💚 Seu HP já está cheio! Guarde a poção para depois.");
         if (result.outcome === "FULL_ENERGY") throw new WarningError("🔋 Sua energia já está cheia! Guarde a poção para depois.");
-        const effect =
-          result.item.healPct || result.item.heal
+        const effect = result.item.revive
+          ? `💗 *Ressuscitado!* ❤️ HP: ${fmt(result.hp)}/${fmt(result.maxHp)}`
+          : result.item.healPct || result.item.heal
             ? `❤️ HP: ${fmt(result.hp)}/${fmt(result.maxHp)}`
             : result.item.energyPct
               ? `⚡ Energia: ${fmt(result.energy)}/${fmt(result.maxEnergy)}`

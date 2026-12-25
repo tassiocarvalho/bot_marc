@@ -82,6 +82,19 @@ export const HUNT_ENERGY_COST = 10; // caçar gasta energia (além da vida)
 export const WORK_ENERGY_COST = 15; // trabalhar gasta energia
 /** Abaixo do custo da ação, não dá pra fazer (sem energia não luta nem trabalha). */
 
+// ───────────────────────── MORTE E RESSUREIÇÃO ─────────────────────────
+// Caçar é arriscado: ao ser DERROTADO numa caçada, o pet pode MORRER (azar).
+// Morto, ele não caça, não trabalha e não duela até ser revivido. Reviver sai
+// caro (poção de ressuscitar, que some do saldo e vai pro banco) OU de graça
+// esperando um tempão — é o freio contra ficar caçando sem pensar.
+export const DEATH_ON_DEFEAT_CHANCE = 0.3; // 30% das derrotas matam o pet
+export const REVIVE_FREE_MS = 8 * HOUR; // revive sozinho depois disso (sem poção)
+export const REVIVE_FREE_HP = 0.3; // revivido de graça volta com 30% do HP
+export const REVIVE_POTION_HP = 0.5; // a poção revive com 50% do HP
+/** HP/energia abaixo disso (fração) → o sistema avisa pra repor poção. */
+export const LOW_HP_WARN = 0.25;
+export const LOW_ENERGY_WARN = 0.2;
+
 // PvP
 export const PVP_STEAL_RATE = 0.03;
 export const PVP_STEAL_CAP = 150;
@@ -116,6 +129,7 @@ export const ITEMS = {
   pocao: { id: "pocao", name: "Poção de Cura", emoji: "🧪", price: 60, healPct: 0.5, text: "cura 50% do HP na hora" },
   pocaomaior: { id: "pocaomaior", name: "Poção Maior", emoji: "⚗️", price: 180, healPct: 1, text: "cura 100% do HP (cheio)" },
   energia: { id: "energia", name: "Poção de Energia", emoji: "🔋", price: 80, energyPct: 0.5, text: "+50% de energia na hora" },
+  reviver: { id: "reviver", name: "Poção de Ressuscitar", emoji: "💗", price: 500, revive: 0.5, text: "ressuscita o pet morto com 50% do HP (cara!)" },
   elixir: { id: "elixir", name: "Elixir de Fúria", emoji: "🔥", price: 250, buff: "furia", ms: 30 * MINUTE, text: "+20% ATK por 30 min" },
   pergaminho: { id: "pergaminho", name: "Pergaminho de Sabedoria", emoji: "📜", price: 400, buff: "sabedoria", ms: HOUR, text: "+50% XP por 1 h" },
 };
@@ -192,6 +206,7 @@ const ALIASES = {
   pocao: "pocao", pocaomenor: "pocao", pocaodecura: "pocao", cura: "pocao", potion: "pocao",
   pocaomaior: "pocaomaior", maior: "pocaomaior",
   energia: "energia", pocaodeenergia: "energia", pocaoenergia: "energia", bateria: "energia", stamina: "energia",
+  reviver: "reviver", ressuscitar: "reviver", revive: "reviver", ressuscitamento: "reviver", pocaoderessuscitar: "reviver", fenix: "reviver",
   elixir: "elixir", furia: "elixir", elixirdefuria: "elixir",
   pergaminho: "pergaminho", sabedoria: "pergaminho", pergaminhodesabedoria: "pergaminho",
   bambu: "bambu", varadebambu: "bambu", varabambu: "bambu", vara: "bambu",
@@ -507,6 +522,8 @@ function freshHero(groupId, playerId, now) {
     hpAt: now,
     energy: MAX_ENERGY,
     energyAt: now,
+    dead: false,
+    diedAt: 0,
     weapon: null,
     armor: null,
     rod: null,
@@ -540,6 +557,9 @@ function migrate(hero) {
   // Fichas criadas antes da energia: começam cheias (energyAt=0 → applyRegen enche).
   if (typeof hero.energy !== "number") hero.energy = MAX_ENERGY;
   if (typeof hero.energyAt !== "number") hero.energyAt = 0;
+  // Morte: default seguro. diedAt=0 faz um morto "órfão" reviver na hora (nunca trava).
+  if (typeof hero.dead !== "boolean") hero.dead = false;
+  if (typeof hero.diedAt !== "number") hero.diedAt = 0;
   hero.inventory ??= {};
   hero.tesouros ??= {};
   hero.buffs ??= {};
@@ -642,7 +662,22 @@ function regenGain(window, fromTs, now, period, fraction, max) {
   return (effective / period) * fraction * max;
 }
 
+/** Quanto falta para o pet morto reviver sozinho (0 se já pode / não está morto). */
+function reviveLeft(hero, now) {
+  if (!hero.dead) return 0;
+  return Math.max(0, (hero.diedAt || 0) + REVIVE_FREE_MS - now);
+}
+
 function applyRegen(hero, now) {
+  // Revivição natural: passado o tempo, o pet volta sozinho com pouco HP.
+  // (diedAt=0 de ficha antiga revive na hora — nunca deixa ninguém travado.)
+  if (hero.dead && now - (hero.diedAt || 0) >= REVIVE_FREE_MS) {
+    hero.dead = false;
+    hero.diedAt = 0;
+    hero.hp = maxHpOf(hero) * REVIVE_FREE_HP;
+    hero.hpAt = now;
+  }
+
   // A janela de sono do pet vale para HP e energia (sono reparador em ambos).
   const window = petSleepWindow(hero, now);
 
@@ -829,6 +864,7 @@ function rollChestItem() {
 export function hunt(groupId, playerId, now = Date.now(), zoneText = "") {
   const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
   if (!hero) return notEligible(blocked);
+  if (hero.dead) return { outcome: "DEAD", reviveMs: reviveLeft(hero, now) };
 
   let zone;
   if (zoneText) {
@@ -887,8 +923,14 @@ export function hunt(groupId, playerId, now = Date.now(), zoneText = "") {
   };
 
   if (result.hpA <= 0) {
+    // Derrota: às vezes o pet não só desmaia — ele morre (azar).
+    const died = random() < DEATH_ON_DEFEAT_CHANCE;
+    if (died) {
+      hero.dead = true;
+      hero.diedAt = now;
+    }
     saveHero(hero);
-    return { ...base, outcome: "DEFEAT" };
+    return { ...base, outcome: "DEFEAT", died, reviveMs: died ? REVIVE_FREE_MS : 0 };
   }
 
   if (result.hpB > 0) {
@@ -940,6 +982,7 @@ export function hunt(groupId, playerId, now = Date.now(), zoneText = "") {
 export function work(groupId, playerId, now = Date.now(), placeText = "") {
   const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
   if (!hero) return notEligible(blocked);
+  if (hero.dead) return { outcome: "DEAD", reviveMs: reviveLeft(hero, now) };
 
   let place;
   if (placeText) {
@@ -989,6 +1032,8 @@ export function work(groupId, playerId, now = Date.now(), placeText = "") {
     gold,
     xp,
     total,
+    hp: Math.floor(hero.hp),
+    maxHp: maxHpOf(hero),
     energy: Math.floor(hero.energy),
     maxEnergy: maxEnergyOf(hero),
     capped: pveGoldRoom(daily) === 0,
@@ -1031,6 +1076,7 @@ export function attack(groupId, attackerId, targetId, now = Date.now()) {
 
   const { hero, blocked } = getOrCreateHero(groupId, attackerId, now);
   if (!hero) return notEligible(blocked);
+  if (hero.dead) return { outcome: "DEAD", reviveMs: reviveLeft(hero, now) };
   const target = loadHero(groupId, targetId, now);
   if (!target) return { outcome: "TARGET_NOT_PLAYING" };
 
@@ -1204,6 +1250,10 @@ export function useItem(groupId, playerId, text, now = Date.now()) {
   const { item } = found;
   if (!hero.inventory[item.id]) return { outcome: "NONE", item };
 
+  // Ressuscitar só funciona em pet morto; poção normal não funciona em morto.
+  if (item.revive && !hero.dead) return { outcome: "NOT_DEAD", item };
+  if (hero.dead && !item.revive) return { outcome: "DEAD_USE", item };
+
   const max = maxHpOf(hero);
   const maxEn = maxEnergyOf(hero);
   const heals = item.healPct || item.heal;
@@ -1213,7 +1263,12 @@ export function useItem(groupId, playerId, text, now = Date.now()) {
   hero.inventory[item.id] -= 1;
   if (hero.inventory[item.id] <= 0) delete hero.inventory[item.id];
 
-  if (item.healPct) {
+  if (item.revive) {
+    hero.dead = false;
+    hero.diedAt = 0;
+    hero.hp = Math.round(max * item.revive);
+    hero.hpAt = now;
+  } else if (item.healPct) {
     hero.hp = Math.min(max, hero.hp + Math.round(max * item.healPct));
     hero.hpAt = now;
   } else if (item.heal) {

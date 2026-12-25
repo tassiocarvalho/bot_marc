@@ -9,6 +9,10 @@ import { adoptPet, loadPet, savePet, setPetsDir, wakeUp } from "../services/pet.
 import {
   BOSS_XP_MULT,
   COOLDOWNS,
+  DEATH_ON_DEFEAT_CHANCE,
+  REVIVE_FREE_HP,
+  REVIVE_FREE_MS,
+  REVIVE_POTION_HP,
   findHuntZone,
   findWorkPlace,
   unlockedBetween,
@@ -169,6 +173,73 @@ describe("rpg: caçada e trabalho", () => {
     const h = loadHero(G, A, T);
     assert.equal(h.level, 2);
     assert.equal(Math.floor(h.hp), 100 + 15 * 2);
+  });
+});
+
+describe("rpg: morte e ressurreição", () => {
+  // HP baixinho (passa a trava de 10%) contra o monstro garante a derrota;
+  // com random constante a rolagem de morte fica previsível.
+  const frail = { hp: 12, hpAt: T, energy: 100, energyAt: T };
+
+  it("derrota com azar (random<30%) mata o pet; sem azar só desmaia", () => {
+    assert.ok(DEATH_ON_DEFEAT_CHANCE > 0.1 && DEATH_ON_DEFEAT_CHANCE < 0.5);
+    ready(A);
+    // random=0.1 < 30%: morre
+    setRandom(() => 0.1);
+    hero(A, frail);
+    const dead = hunt(G, A, T, "floresta");
+    assert.equal(dead.outcome, "DEFEAT");
+    assert.equal(dead.died, true);
+    assert.equal(dead.reviveMs, REVIVE_FREE_MS);
+    assert.equal(loadHero(G, A, T).dead, true);
+
+    // random=0.5 >= 30%: só desmaia, não morre
+    setRandom(() => 0.5);
+    hero(A, { ...frail, dead: false, diedAt: 0 });
+    const faint = hunt(G, A, T, "floresta");
+    assert.equal(faint.outcome, "DEFEAT");
+    assert.equal(faint.died, false);
+    assert.equal(loadHero(G, A, T).dead, false);
+  });
+
+  it("pet morto não caça, não trabalha e não duela", () => {
+    ready(A);
+    ready(B);
+    hero(B, { level: 6, novato: false });
+    hero(A, { level: 6, novato: false, dead: true, diedAt: T });
+    assert.equal(hunt(G, A, T).outcome, "DEAD");
+    assert.equal(work(G, A, T).outcome, "DEAD");
+    assert.equal(attack(G, A, B, T).outcome, "DEAD");
+  });
+
+  it("poção de ressuscitar volta o pet morto com 50% do HP", () => {
+    ready(A);
+    const max = statsOf(hero(A), T).maxHp;
+    hero(A, { dead: true, diedAt: T, inventory: { reviver: 1 } });
+    const used = useItem(G, A, "reviver", T);
+    assert.equal(used.outcome, "USED");
+    assert.equal(used.hp, Math.round(max * REVIVE_POTION_HP));
+    assert.equal(loadHero(G, A, T).dead, false);
+  });
+
+  it("ressuscitar não funciona em pet vivo; poção comum não funciona em morto", () => {
+    ready(A);
+    hero(A, { inventory: { reviver: 1, pocao: 1 } });
+    assert.equal(useItem(G, A, "reviver", T).outcome, "NOT_DEAD");
+    hero(A, { dead: true, diedAt: T, inventory: { reviver: 1, pocao: 1 } });
+    assert.equal(useItem(G, A, "pocao", T).outcome, "DEAD_USE");
+  });
+
+  it("o pet morto ressuscita sozinho depois do prazo", () => {
+    ready(A);
+    const max = statsOf(hero(A), T).maxHp;
+    hero(A, { dead: true, diedAt: T, hp: 0, hpAt: T });
+    // antes do prazo continua morto
+    assert.equal(loadHero(G, A, T + REVIVE_FREE_MS - MIN).dead, true);
+    // passado o prazo, volta com ~30% do HP
+    const revived = loadHero(G, A, T + REVIVE_FREE_MS);
+    assert.equal(revived.dead, false);
+    assert.equal(Math.round(revived.hp), Math.round(max * REVIVE_FREE_HP));
   });
 });
 
