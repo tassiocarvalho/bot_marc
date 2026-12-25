@@ -64,7 +64,8 @@ import {
   sell,
   startRaid,
   statsOf,
-  takeStickerSlot,
+  canSticker,
+  markSticker,
   useItem,
   work,
   xpToNext,
@@ -720,11 +721,13 @@ ${goldLine}
     }
 
     // ── figurinhas ──
+    // Retorna true só quando a figurinha REALMENTE foi enviada (pra quem chama
+    // decidir se consome o cooldown de 10 min da ficha).
     const sendHeroSticker = async (id, pose) => {
       const hero = loadHero(remoteJid, id, Date.now());
-      if (!hero) return;
+      if (!hero) return false;
       const stats = statsOf(hero, Date.now());
-      if (!stats.pet.pet) return;
+      if (!stats.pet.pet) return false;
 
       const account = getAccount(remoteJid, id);
       const champion = getRanking(remoteJid)[0]?.hero.jogador === id;
@@ -745,12 +748,21 @@ ${goldLine}
           botName: `${BOT_EMOJI} RPG do grupo`,
         });
         await sendStickerFromFile(file);
+        return true;
       } catch (error) {
-        // Figurinha é enfeite: se falhar, o texto sai do mesmo jeito.
+        // Figurinha é enfeite: se falhar (ex.: rate-overlimit), o texto sai igual.
         console.error("[rpg] figurinha falhou:", error?.message || error);
+        return false;
       } finally {
         if (file && fs.existsSync(file)) fs.unlinkSync(file);
       }
+    };
+
+    // Manda a figurinha da ficha respeitando o cooldown, mas só CONSOME o slot
+    // se o envio der certo (envio falho não deixa a pessoa 10 min sem figurinha).
+    const sendFichaSticker = async (id) => {
+      if (!canSticker(remoteJid, id, now)) return;
+      if (await sendHeroSticker(id, "normal")) markSticker(remoteJid, id, now);
     };
 
     const welcome = (created) =>
@@ -768,13 +780,13 @@ ${goldLine}
         if (targetId !== playerId) {
           const other = loadHero(remoteJid, targetId, now);
           if (!other) throw new WarningError(`${at(targetId)} ainda não joga RPG. Chama pra *${p}r entrar*! 🐗`);
-          if (takeStickerSlot(remoteJid, targetId, now)) await sendHeroSticker(targetId, "normal");
+          await sendFichaSticker(targetId);
           return sendReply(`🔎 ${fichaText(other, targetId, now, p)}`, [targetId]);
         }
 
         const { hero, created, blocked } = getOrCreateHero(remoteJid, playerId, now);
         if (!hero) return sendReply(requirementsText(blocked), [playerId]);
-        if (takeStickerSlot(remoteJid, playerId, now)) await sendHeroSticker(playerId, "normal");
+        await sendFichaSticker(playerId);
         const tip = created
           ? `\n\n🚀 Próximos passos: *${p}r loja* (compre adaga e couro) e *${p}r cacar*\n📚 Tudo em *${p}r ajuda*`
           : "";

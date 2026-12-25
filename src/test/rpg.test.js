@@ -12,6 +12,9 @@ import {
   BOSS_XP_MULT,
   COOLDOWNS,
   DEATH_ON_DEFEAT_CHANCE,
+  STICKER_COOLDOWN,
+  canSticker,
+  markSticker,
   EPIC_WISDOM_XP_MULT,
   RAID_INVITE_MS,
   RAID_XP_MULT,
@@ -686,6 +689,18 @@ describe("rpg: figurinhas", () => {
     assert.equal(visualHash(options), visualHash({ ...options }));
     assert.notEqual(visualHash(options), visualHash({ ...options, weapon: "arco" }));
     assert.notEqual(visualHash(options), visualHash({ ...options, pose: "ataque" }));
+  });
+
+  it("o cooldown da figurinha só é consumido quando ela realmente envia", () => {
+    ready(A);
+    hero(A);
+    assert.equal(canSticker(G, A, T), true);
+    // envio falhou (ex.: rate-overlimit): não marca → continua podendo
+    assert.equal(canSticker(G, A, T), true);
+    // envio deu certo: marca o horário e entra no cooldown de 10 min
+    markSticker(G, A, T);
+    assert.equal(canSticker(G, A, T), false);
+    assert.equal(canSticker(G, A, T + STICKER_COOLDOWN), true);
   });
 
   it("renderiza WebP e reaproveita o cache", async () => {

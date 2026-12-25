@@ -1689,14 +1689,21 @@ export function equippedRod(groupId, playerId, now = Date.now()) {
     : { id: null, name: "Vara Padrão", emoji: "🎣", custom: false };
 }
 
-/** A figurinha da ficha pode sair agora? (e já marca o horário) */
-export function takeStickerSlot(groupId, playerId, now = Date.now()) {
+/** A figurinha da ficha pode sair agora? (só checa, NÃO consome o cooldown) */
+export function canSticker(groupId, playerId, now = Date.now()) {
   const hero = loadHero(groupId, playerId, now);
   if (!hero) return false;
-  if (now - (hero.stickerAt || 0) < STICKER_COOLDOWN) return false;
+  return now - (hero.stickerAt || 0) >= STICKER_COOLDOWN;
+}
+
+/** Marca que a figurinha saiu agora. Chamar só DEPOIS de enviar com sucesso,
+ * senão um envio que falhou (ex.: rate-overlimit do WhatsApp) gastaria o
+ * cooldown de 10 min e a pessoa ficaria sem figurinha sem nunca ter recebido. */
+export function markSticker(groupId, playerId, now = Date.now()) {
+  const hero = loadHero(groupId, playerId, now);
+  if (!hero) return;
   hero.stickerAt = now;
   saveHero(hero);
-  return true;
 }
 
 /** Tempo que falta em cada comando, para a ficha. */
