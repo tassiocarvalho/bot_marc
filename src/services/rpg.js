@@ -161,6 +161,17 @@ export const RODS = {
 /** Sem vara: chance pequena e sorte normal. */
 export const NO_ROD = { chance: 0.03, luck: 1 };
 
+/**
+ * Bônus de OURO da pesca (/peixe) conforme a vara equipada. Multiplica só o
+ * ganho (gold positivo); quanto melhor a vara, mais gold. Base (sem vara) +20%.
+ */
+export const FISHING_GOLD_MULT = { base: 1.2, bambu: 1.25, carbono: 1.3, mitica: 1.35, lendaria: 1.4 };
+
+/** Multiplicador de gold da pesca para a vara dada (base se não tiver vara). */
+export function fishingGoldMult(rodId) {
+  return FISHING_GOLD_MULT[rodId] || FISHING_GOLD_MULT.base;
+}
+
 export const RARITIES = {
   comum: { label: "Comum", emoji: "⚪", weight: 60, lucky: false },
   incomum: { label: "Incomum", emoji: "🟢", weight: 25, lucky: false },

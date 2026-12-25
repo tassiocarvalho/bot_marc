@@ -1,7 +1,7 @@
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import { addGold, enrollPlayer, getGold } from "../../../services/gold.js";
-import { equippedRod, rollFishingTreasure } from "../../../services/rpg.js";
+import { equippedRod, fishingGoldMult, rollFishingTreasure } from "../../../services/rpg.js";
 import { addFishingCatch, isActiveRpgGroup } from "../../../utils/database.js";
 import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
@@ -320,6 +320,11 @@ export default {
       body = `${mention} jogou a vara e...\n\n${pick(result.phrases)}`;
     }
 
+    // Vara equipada (só onde o RPG está ligado) — define o bônus de ouro da pesca.
+    // Sem vara / fora do RPG: bônus base. Melhor a vara, maior o ganho.
+    const rod = isGroup && isActiveRpgGroup(remoteJid) ? equippedRod(remoteJid, player) : null;
+    const goldMult = fishingGoldMult(rod?.id ?? null);
+
     // Gold pela raridade do que veio (só em grupo, onde há economia).
     let goldEarned = 0;
     if (isGroup) {
@@ -327,7 +332,9 @@ export default {
 
       const [min, max] = result.gold || [0, 0];
       if (min !== 0 || max !== 0) {
-        const delta = min + Math.floor(Math.random() * (max - min + 1));
+        let delta = min + Math.floor(Math.random() * (max - min + 1));
+        // O bônus da vara multiplica só o GANHO (gold positivo), nunca a perda.
+        if (delta > 0) delta = Math.max(1, Math.round(delta * goldMult));
         if (delta !== 0) {
           // addGold trava em zero, então a perda real nunca deixa negativo.
           const before = getGold(remoteJid, player);
@@ -356,12 +363,12 @@ export default {
           ? `\n🪙 ${goldEarned} gold`
           : "";
 
-    // Mostra qual vara o pescador está usando (só onde o RPG está ligado). Sem
-    // vara comprada, a "Vara Padrão"; com vara equipada no /r, o nome dela.
+    // Mostra qual vara o pescador está usando e o bônus de ouro dela (só com o
+    // RPG ligado). Sem vara comprada, a "Vara Padrão"; com vara equipada, o nome.
     let rodLine = "";
-    if (isGroup && isActiveRpgGroup(remoteJid)) {
-      const rod = equippedRod(remoteJid, player);
-      if (rod) rodLine = `🎣 Sua vara: ${rod.emoji} *${rod.name}*\n`;
+    if (rod) {
+      const bonusPct = Math.round((goldMult - 1) * 100);
+      rodLine = `🎣 Sua vara: ${rod.emoji} *${rod.name}* · +${bonusPct}% 🪙\n`;
     }
 
     await sendReply(

@@ -20,6 +20,7 @@ import {
   REVIVE_POTION_HP,
   clearPendingRaids,
   findHuntZone,
+  fishingGoldMult,
   joinRaid,
   startRaid,
   findWorkPlace,
@@ -650,6 +651,14 @@ describe("rpg: pesca de tesouros", () => {
     assert.equal(getGold(G, A), before + treasure.sell);
     assert.equal(sell(G, A, "tudo", 1, T).outcome, "NOTHING");
     assert.equal(sell(G, A, "adaga", 1, T).outcome, "NOT_SELLABLE");
+  });
+
+  it("bônus de ouro da pesca sobe com a vara (sem vara +20%, até +40%)", () => {
+    assert.equal(fishingGoldMult(null), 1.2);
+    assert.equal(fishingGoldMult("bambu"), 1.25);
+    assert.equal(fishingGoldMult("carbono"), 1.3);
+    assert.equal(fishingGoldMult("mitica"), 1.35);
+    assert.equal(fishingGoldMult("lendaria"), 1.4);
   });
 
   it("varas se compram e equipam como equipamento", () => {

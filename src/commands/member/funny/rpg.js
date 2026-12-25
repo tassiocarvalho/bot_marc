@@ -52,6 +52,7 @@ import {
   cooldownsOf,
   eligibility,
   equip,
+  fishingGoldMult,
   formatWait,
   getOrCreateHero,
   getRanking,
@@ -332,8 +333,9 @@ function helpFishing(p) {
     const o = rarityOdds(rodId);
     return Object.keys(RARITIES).map((id) => `${RARITIES[id].emoji}${pct(o[id])}`).join(" ");
   };
+  const goldBonus = (rodId) => `+${Math.round((fishingGoldMult(rodId) - 1) * 100)}% 🪙`;
   const rods = Object.values(RODS)
-    .map((r) => `${r.emoji} *${r.name}* · Nv${r.level} · ${fmt(r.price)} 🪙\n   ${odds(r.id)}`)
+    .map((r) => `${r.emoji} *${r.name}* · Nv${r.level} · ${fmt(r.price)} 🪙 · ${goldBonus(r.id)}\n   ${odds(r.id)}`)
     .join("\n");
   const treasures = Object.keys(RARITIES)
     .map((rarity) => {
@@ -346,10 +348,10 @@ function helpFishing(p) {
 
   return `🎣 *PESCA DE TESOUROS*
 Quem joga RPG pode fisgar um *tesouro* junto com o peixe no *${p}peixe*!
-O peixe e o gold da pesca continuam iguais; o tesouro é bônus.
+A vara ainda *turbina o ouro* da pescaria: quanto melhor, mais gold. 🪙
 
-🎣 *Varas* (*${p}r comprar mitica*) — chance por pescaria:
-🚫 *Sem vara* · ${odds(null)}
+🎣 *Varas* (*${p}r comprar mitica*) — chance de tesouro + bônus de ouro:
+🚫 *Sem vara* · ${odds(null)} · ${goldBonus(null)}
 ${rods}
 
 💎 *Tesouros* (valor de venda em gold)
