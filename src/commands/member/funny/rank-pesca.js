@@ -52,9 +52,9 @@ export default {
 
     await sendReply(
       `🎣 *TOP ${TOP_SIZE} — PESCARIA* 🎣
-
+━━━━━━━━━━━━━
 ${top.map(formatEntry).join("\n\n")}
-
+━━━━━━━━━━━━━
 _Peso total pescado no grupo. Jogue a vara com ${PREFIX}peixe_`,
       top.map(({ player }) => player),
     );

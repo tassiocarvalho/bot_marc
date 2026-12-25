@@ -41,7 +41,7 @@ export default {
     );
 
     await sendReply(
-      `🏆 *RANKING — FORCA* 🏆\n\n${lines.join("\n\n")}`,
+      `🏆 *RANKING — FORCA* 🏆\n━━━━━━━━━━━━━\n${lines.join("\n\n")}`,
       ranking.map((entry) => entry.player),
     );
   },

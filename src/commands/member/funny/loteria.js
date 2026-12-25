@@ -34,6 +34,7 @@ import { getSenderPlayerId } from "../../../utils/playerId.js";
 const fmt = (value) => value.toLocaleString("pt-BR");
 const nums = (list) => list.join(" · ");
 const MEDALS = ["🥇", "🥈", "🥉"];
+const DIV = "━━━━━━━━━━━━━";
 
 /** Gold compacto pro histórico: 50000 → "50k", 1500000 → "1.5M". */
 const short = (value) => {
@@ -68,7 +69,7 @@ function formatHistory(history) {
   });
 
   return {
-    text: `📜 *HISTÓRICO DA LOTERIA* (últimos ${history.length})\n\n${lines.join("\n")}`,
+    text: `📜 *HISTÓRICO DA LOTERIA* (últimos ${history.length})\n${DIV}\n${lines.join("\n")}`,
     mentions: [...mentions],
   };
 }
@@ -85,7 +86,7 @@ function formatRanking(ranking) {
   });
 
   return {
-    text: `🍀 *RANKING DA LOTERIA — os sortudos* 🍀\n\n${lines.join("\n")}`,
+    text: `🍀 *RANKING DA LOTERIA — os sortudos* 🍀\n${DIV}\n${lines.join("\n")}`,
     mentions: ranking.map((e) => e.player),
   };
 }
@@ -136,7 +137,7 @@ function formatResult(result) {
     : `\n😴 Ninguém acertou 4+ — o banco *acumulou*! 🏦 Agora: *${fmt(result.bankAfter)}*`;
 
   return {
-    text: `${header}\n\n${body}\n${footer}`,
+    text: `${header}\n${DIV}\n${body}\n${DIV}${footer}`,
     mentions: result.winners.map((w) => w.player),
   };
 }
@@ -247,10 +248,12 @@ export default {
 
       return sendReply(
         `${prefixText}🏦 *BANCO CENTRAL & LOTERIA* 🎰\n` +
+          `${DIV}\n` +
           `💰 Acumulado no banco: *${fmt(status.balance)}* gold\n` +
           `${prizesLine(status.prizes)}\n` +
           `${you}\n` +
-          `📊 ${status.ticketCount} bilhete(s) na rodada de hoje.\n\n` +
+          `📊 ${status.ticketCount} bilhete(s) na rodada de hoje.\n` +
+          `${DIV}\n` +
           `*Jogar* — escolha de ${LOTTERY_MIN_PICKS} a ${LOTTERY_MAX_PICKS} números de 1 a ${LOTTERY_POOL}:\n` +
           `▢ *${prefix}loteria 1 3 5 7 8 10*\n` +
           `🎲 Sem ideia? *${prefix}loteria surpresa* (o bot escolhe)\n` +

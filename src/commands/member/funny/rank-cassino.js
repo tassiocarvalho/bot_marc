@@ -41,9 +41,9 @@ export default {
 
     await sendReply(
       `🏆 *TOP ${TOP_SIZE} — CASSINO 777* 🏆
-
+━━━━━━━━━━━━━
 ${lines.join("\n")}
-
+━━━━━━━━━━━━━
 _Gire e tente o 7️⃣7️⃣7️⃣ com ${prefix}cassino_`,
       ranking.map((entry) => entry.player),
     );

@@ -19,6 +19,7 @@ import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
 
 const fmt = (value) => value.toLocaleString("pt-BR");
+const DIV = "━━━━━━━━━━━━━";
 
 export default {
   name: "cassino",
@@ -42,17 +43,17 @@ export default {
     if (["pote", "pool", "status", "info"].includes(sub)) {
       return sendReply(
         `🎰 *CASSINO 777* 🎰
-
+${DIV}
 💰 Pote atual: *${fmt(getPool(remoteJid))} gold*
 🎟️ Seus giros nesta hora: *${spinsLeft(remoteJid, player)}/${CASINO_SPINS_PER_WINDOW}*
 💵 Taxa por giro: *${fmt(CASINO_FEE)} gold* (precisa ter acima de ${fmt(CASINO_MIN_BALANCE)})
-
-*Prêmios:*
+${DIV}
+🏆 *Prêmios*
 7️⃣7️⃣7️⃣ → pote inteiro 🤑
 💲💲💲 → 50% do pote
 😁😁😁 → 20% do pote
-(o pote nunca cai abaixo de ${fmt(CASINO_SEED)})
-
+_(o pote nunca cai abaixo de ${fmt(CASINO_SEED)})_
+${DIV}
 Gire com *${prefix}cassino*! 🍀`,
       );
     }

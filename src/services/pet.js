@@ -630,14 +630,15 @@ export function describePet(pet, now = Date.now()) {
   if (asleep) footer = `💤 ${pet.nome} está descansando...`;
   else if (hints.length) footer = `⚠️ ${pet.nome} ${hints.join(", ")}!`;
 
+  const DIV = "━━━━━━━━━━━━━";
   return `${info.emoji} *${pet.nome}* — ${info.label} ${pet.cor}
 🏷️ ${titleFor(level)} · Nível *${level}* (${current}/${needed} XP)${evoLine}
 ⭐ *${pet.pontos} pts*${sleeping}
-
+${DIV}
 🍗 Fome      ${bar(s.fome)}
 💖 Alegria   ${bar(s.felicidade)}
 ⚡ Energia   ${bar(s.energia)}
 🫧 Limpeza  ${bar(s.limpeza)}
-
+${DIV}
 ${footer}`;
 }

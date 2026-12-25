@@ -136,7 +136,7 @@ export default {
 
     await sendGifFromFile(
       GIF,
-      `${pick(TITLES)}\n\n${lines.join("\n\n")}\n\n${pick(ENDINGS)}`,
+      `${pick(TITLES)}\n━━━━━━━━━━━━━\n${lines.join("\n\n")}\n━━━━━━━━━━━━━\n${pick(ENDINGS)}`,
       chosen,
     );
   },

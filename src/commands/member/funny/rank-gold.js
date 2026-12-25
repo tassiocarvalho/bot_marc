@@ -59,9 +59,9 @@ export default {
 
     await sendReply(
       `🏆 *TOP ${TOP_SIZE} — MAIS RICOS EM GOLD* 🏆
-
+━━━━━━━━━━━━━
 ${lines.join("\n")}
-
+━━━━━━━━━━━━━
 _Ganhe gold com ${prefix}peixe, ${prefix}pet, ${prefix}diario e a 1ª msg do dia._`,
       ranking.map((entry) => entry.player),
     );

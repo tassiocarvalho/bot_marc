@@ -20,6 +20,7 @@ import { getSenderPlayerId } from "../../../utils/playerId.js";
 
 const fmt = (value) => value.toLocaleString("pt-BR");
 const pct = (rate) => `${(rate * 100).toLocaleString("pt-BR")}%`;
+const DIV = "━━━━━━━━━━━━━";
 
 export default {
   name: "investir",
@@ -59,13 +60,13 @@ O gold investido some do ranking e ninguém te rouba — e dá pra sacar a qualq
 
       return sendReply(
         `🏦 *SEU BANCO* 🏦
-@${onlyNumbers(player)}
-
+👤 @${onlyNumbers(player)}
+${DIV}
 📈 Investido: *${fmt(info.principal)} gold* (rende ${pct(INVEST_DAILY_RATE)}/dia)
 💵 Rendimento por dia: *~${fmt(info.dailyYield)} gold*
 ⏳ Próximo rendimento em ${formatDuration(info.nextInterestAt - Date.now())}
 ${lockLine}
-
+${DIV}
 💰 Saldo livre: *${fmt(liquid)} gold*`,
         [player],
       );

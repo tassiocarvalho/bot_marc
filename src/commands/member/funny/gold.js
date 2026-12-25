@@ -24,6 +24,7 @@ import { getSenderPlayerId } from "../../../utils/playerId.js";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 const fmt = (value) => value.toLocaleString("pt-BR");
+const DIV = "━━━━━━━━━━━━━";
 
 function helpText(prefix) {
   return `🪙 *GOLD DO GRUPO* 🪙
@@ -153,7 +154,7 @@ Você para de ganhar gold automático por mensagem. Pra voltar: *${prefix}peixe*
       );
 
       return sendReply(
-        `🏆 *TOP 10 — MAIS RICOS* 🏆\n\n${lines.join("\n")}`,
+        `🏆 *TOP 10 — MAIS RICOS* 🏆\n${DIV}\n${lines.join("\n")}`,
         ranking.map((entry) => entry.player),
       );
     }
@@ -181,28 +182,31 @@ Pra entrar: jogue *${prefix}peixe*, cuide do *${prefix}pet* ou use *${prefix}gol
     } else {
       shieldLine = `🛡️ Sem escudo (compre com *${prefix}escudo* ou *${prefix}escudodivino*)`;
     }
-    const streakLine = account.streak
-      ? `🔥 Sequência de dias: ${account.streak}`
-      : "";
-    const arsenalParts = [];
-    if (account.lancas) arsenalParts.push(`🏹 ${account.lancas} lança(s)`);
-    if (account.extraRobs) arsenalParts.push(`🦹 ${account.extraRobs} roubo(s) extra`);
-    const arsenalLine = arsenalParts.length ? `\n${arsenalParts.join(" · ")}` : "";
-
     const bank = getInvestment(remoteJid, player);
-    const bankLine = bank.principal
-      ? `\n🏦 No banco: *${fmt(bank.principal)} gold* ${bank.locked ? `🔒 (saca em ${formatDuration(bank.unlockAt - Date.now())})` : "🔓 (saque liberado)"}`
-      : "";
+
+    // Carteira: saldo + banco.
+    const walletLines = [`💰 Saldo: *${fmt(account.gold)} gold*`];
+    if (bank.principal) {
+      walletLines.push(
+        `🏦 No banco: *${fmt(bank.principal)} gold* ${bank.locked ? `🔒 (saca em ${formatDuration(bank.unlockAt - Date.now())})` : "🔓 (saque liberado)"}`,
+      );
+    }
+
+    // Status: escudo, sequência e arsenal.
+    const statusLines = [shieldLine];
+    if (account.streak) statusLines.push(`🔥 Sequência de dias: ${account.streak}`);
+    if (account.lancas) statusLines.push(`🏹 ${account.lancas} lança(s)`);
+    if (account.extraRobs) statusLines.push(`🦹 ${account.extraRobs} roubo(s) extra`);
 
     return sendReply(
       `🪙 *SEU GOLD* 🪙
-@${onlyNumbers(player)}
-
-💰 Saldo: *${fmt(account.gold)} gold*
-${shieldLine}
-${streakLine}${arsenalLine}${bankLine}
-
-Veja tudo em *${prefix}gold ajuda*`,
+👤 @${onlyNumbers(player)}
+${DIV}
+${walletLines.join("\n")}
+${DIV}
+${statusLines.join("\n")}
+${DIV}
+📚 Veja tudo em *${prefix}gold ajuda*`,
       [player],
     );
   },

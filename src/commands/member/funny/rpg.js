@@ -445,10 +445,15 @@ const HELP_TOPICS = {
 };
 
 // ───────────────────────── TEXTOS ─────────────────────────
-function xpBar(xp, need) {
-  const filled = Math.max(0, Math.min(10, Math.round((xp / need) * 10)));
+/** Divisória padrão dos "cards" do RPG (deixa tudo em bloquinhos). */
+const DIV = "━━━━━━━━━━━━━";
+
+/** Barra visual de 10 casas (XP, vida, energia...). */
+function bar(value, max) {
+  const filled = Math.max(0, Math.min(10, Math.round((value / Math.max(1, max)) * 10)));
   return "▰".repeat(filled) + "▱".repeat(10 - filled);
 }
+const xpBar = (xp, need) => bar(xp, need);
 
 function levelUpLine(levelsUp, level, unlocked, p) {
   if (!levelsUp) return "";
@@ -489,26 +494,28 @@ function fichaText(hero, playerId, now, p) {
   const cds = cooldownsOf(hero, now);
   const need = xpToNext(hero.level);
   const ready = (ms) => (ms > 0 ? formatWait(ms) : "pronto ✅");
+  const full = stats.energy >= stats.maxEnergy;
 
+  // Equipamento (um por linha, indentado).
   const gear = [
-    stats.weapon ? `${stats.weapon.emoji} ${stats.weapon.name}` : "🖐️ sem arma",
-    stats.armor ? `${stats.armor.emoji} ${stats.armor.name}` : "👕 sem armadura",
-    RODS[hero.rod] ? `${RODS[hero.rod].emoji} ${RODS[hero.rod].name}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    stats.weapon ? `   ⚔️ ${stats.weapon.name}` : "   🖐️ _sem arma_",
+    stats.armor ? `   🛡️ ${stats.armor.name}` : "   👕 _sem armadura_",
+    RODS[hero.rod] ? `   ${RODS[hero.rod].emoji} ${RODS[hero.rod].name}` : "   🎣 _Vara Padrão_",
+  ].join("\n");
 
-  let petLine = `🐾 Sem pet — adote no *${p}pet* para ganhar bônus`;
+  // Pet.
+  let petBlock = `   _Sem pet — adote no *${p}pet* pra ganhar bônus_`;
   if (stats.pet.pet) {
     const sp = SPECIES[stats.pet.pet.especie];
     const NEED_LABEL = { fome: "com fome", sono: "cansado", sujo: "sujo", triste: "triste" };
-    petLine = `🐾 ${sp?.emoji || ""} ${stats.pet.pet.nome} Nv.${stats.pet.pet.nivel} (+${stats.pet.atk}🗡️ +${stats.pet.def}🛡️)`;
-    if (stats.pet.weak) petLine += `\n   😿 ${NEED_LABEL[stats.pet.need] || "precisando de você"}: rendendo metade`;
+    petBlock = `   ${sp?.emoji || ""} *${stats.pet.pet.nome}* Nv.${stats.pet.pet.nivel} · +${stats.pet.atk}🗡️ +${stats.pet.def}🛡️`;
+    if (stats.pet.weak) petBlock += `\n   😿 ${NEED_LABEL[stats.pet.need] || "precisando de você"}: rendendo metade`;
     if (stats.pet.sleeping) {
-      petLine += `\n   💤 Sono reparador: seu ❤️ volta 2× mais rápido (mais ${formatWait(stats.pet.sleepUntil - now)})`;
+      petBlock += `\n   💤 Sono reparador: ❤️ volta 2× (mais ${formatWait(stats.pet.sleepUntil - now)})`;
     }
   }
 
+  // Efeitos ativos.
   const buffs = [];
   if (stats.fury) buffs.push(`🔥 Fúria (${formatWait(hero.buffs.furia - now)})`);
   if (stats.berserk) buffs.push(`🩸 Berserk (${formatWait(hero.buffs.berserk - now)})`);
@@ -518,17 +525,31 @@ function fichaText(hero, playerId, now, p) {
   if (account.divineShielded) buffs.push("✨ Escudo divino");
   else if (account.shielded) buffs.push("🛡️ Escudo");
   if (hero.novato && hero.level <= NOVICE_MAX_LEVEL) buffs.push("🐣 Novato (protegido)");
+  const buffBlock = buffs.length ? `\n${DIV}\n✨ *Efeitos:* ${buffs.join(" · ")}` : "";
 
-  const full = stats.energy >= stats.maxEnergy;
-  return `⚔️ *Herói ${at(playerId)}* — Nv.${hero.level}
-✨ XP ${fmt(hero.xp)}/${fmt(need)} ${xpBar(hero.xp, need)}
-❤️ ${fmt(stats.hp)}/${fmt(stats.maxHp)} · ⚡ ${fmt(stats.energy)}/${fmt(stats.maxEnergy)}${full ? "" : " (descansando...)"}
-🗡️ ${fmt(stats.atk)} · 🛡️ ${fmt(stats.def)}
-🎒 ${gear}
-🗺️ Caça: ${zoneOf(hero)} · Trabalho: ${placeOf(hero)}
-${petLine}
-🪙 ${fmt(account.gold)} gold · 🏆 ${hero.pvp.vitorias}V / ${hero.pvp.derrotas}D
-⚔️ Duelo: ${ready(cds.atacar)}${buffs.length ? `\n${buffs.join(" · ")}` : ""}${petAlert(stats, p, hero.dead)}`;
+  const alert = petAlert(stats, p, hero.dead);
+  const alertBlock = alert ? `\n${DIV}${alert}` : "";
+
+  return `⚔️ *FICHA DE HERÓI*
+👤 ${at(playerId)}
+🏅 Nível *${hero.level}*  ·  🏆 ${hero.pvp.vitorias}V / ${hero.pvp.derrotas}D
+${DIV}
+✨ XP      ${xpBar(hero.xp, need)}  ${fmt(hero.xp)}/${fmt(need)}
+❤️ Vida    ${bar(stats.hp, stats.maxHp)}  ${fmt(stats.hp)}/${fmt(stats.maxHp)}
+⚡ Energia ${bar(stats.energy, stats.maxEnergy)}  ${fmt(stats.energy)}/${fmt(stats.maxEnergy)}${full ? "" : " 💤"}
+${DIV}
+🗡️ Ataque *${fmt(stats.atk)}*   ·   🛡️ Defesa *${fmt(stats.def)}*
+🪙 *${fmt(account.gold)}* gold
+${DIV}
+🎒 *Equipamento*
+${gear}
+${DIV}
+🐾 *Pet de batalha*
+${petBlock}
+${DIV}
+🗺️ Caça: _${zoneOf(hero)}_
+💼 Trabalho: _${placeOf(hero)}_
+⚔️ Duelo: ${ready(cds.atacar)}${buffBlock}${alertBlock}`;
 }
 
 function shopText(category, hero, p) {
@@ -547,29 +568,38 @@ function shopText(category, hero, p) {
   const rods = () =>
     `🎣 *VARAS DE PESCA*\n${Object.values(RODS).map((r) => line(r, "varas", `${pct(r.chance)} de tesouro`)).join("\n")}`;
 
-  const footer = `\n\n🛒 *${p}r comprar <nome>* · ✅ já tem · 🔒 nível baixo\n📚 Detalhes: *${p}r ajuda loja*`;
+  const footer = `\n${DIV}\n🛒 *${p}r comprar <nome>* · ✅ já tem · 🔒 nível baixo\n📚 Detalhes: *${p}r ajuda loja*`;
 
-  if (category.startsWith("arma") && !category.startsWith("armad")) return `🏪 ${weapons()}${footer}`;
-  if (category.startsWith("armad")) return `🏪 ${armors()}${footer}`;
-  if (category.startsWith("ite") || category.startsWith("poc") || category.startsWith("con")) return `🏪 ${items()}${footer}`;
-  if (category.startsWith("var") || category.startsWith("pesc")) return `🏪 ${rods()}${footer}\n🎣 Chances e tesouros: *${p}r ajuda pesca*`;
-  return `🏪 *LOJA DO RPG*\n\n${weapons()}\n\n${armors()}\n\n${items()}\n\n${rods()}${footer}`;
+  if (category.startsWith("arma") && !category.startsWith("armad")) return `🏪 *LOJA*\n${DIV}\n${weapons()}${footer}`;
+  if (category.startsWith("armad")) return `🏪 *LOJA*\n${DIV}\n${armors()}${footer}`;
+  if (category.startsWith("ite") || category.startsWith("poc") || category.startsWith("con")) return `🏪 *LOJA*\n${DIV}\n${items()}${footer}`;
+  if (category.startsWith("var") || category.startsWith("pesc")) return `🏪 *LOJA*\n${DIV}\n${rods()}${footer}\n🎣 Chances e tesouros: *${p}r ajuda pesca*`;
+  return `🏪 *LOJA DO RPG*\n${DIV}\n${weapons()}\n${DIV}\n${armors()}\n${DIV}\n${items()}\n${DIV}\n${rods()}${footer}`;
 }
 
 function backpackText(hero, playerId, p) {
-  const weapons = hero.owned.armas.map((id) => `${WEAPONS[id].emoji} ${WEAPONS[id].name}${hero.weapon === id ? " (equipada)" : ""}`);
-  const armors = hero.owned.armaduras.map((id) => `${ARMORS[id].emoji} ${ARMORS[id].name}${hero.armor === id ? " (equipada)" : ""}`);
-  const items = Object.entries(hero.inventory || {}).map(([id, qty]) => `${ITEMS[id]?.emoji || "📦"} ${ITEMS[id]?.name || id} ×${qty}`);
-  const rods = hero.owned.varas.map((id) => `${RODS[id].emoji} ${RODS[id].name}${hero.rod === id ? " (equipada)" : ""}`);
-  const treasures = Object.entries(hero.tesouros || {}).map(([id, qty]) => `${SELLABLES[id]?.emoji || "💎"} ${SELLABLES[id]?.name || id} ×${qty}`);
-  const treasureValue = Object.entries(hero.tesouros || {}).reduce((sum, [id, qty]) => sum + (SELLABLES[id]?.sell || 0) * qty, 0);
+  // Cada categoria vira um bloquinho: cabeçalho + itens indentados (um por linha).
+  const block = (icon, title, lines, empty) =>
+    `${icon} *${title}*\n${lines.length ? lines.map((l) => `   ${l}`).join("\n") : `   _${empty}_`}`;
 
-  return `🎒 *Mochila de ${at(playerId)}*
-🗡️ ${weapons.length ? weapons.join(" · ") : "nenhuma arma"}
-🛡️ ${armors.length ? armors.join(" · ") : "nenhuma armadura"}
-🎣 ${rods.length ? rods.join(" · ") : "nenhuma vara"}
-🧪 ${items.length ? items.join(" · ") : "nenhum item"}
-💎 ${treasures.length ? `${treasures.join(" · ")} (vale ${fmt(treasureValue)} 🪙)` : "nenhum tesouro"}
+  const eq = (equipped) => (equipped ? " ✅ _equipada_" : "");
+  const weapons = hero.owned.armas.map((id) => `${WEAPONS[id].emoji} ${WEAPONS[id].name}${eq(hero.weapon === id)}`);
+  const armors = hero.owned.armaduras.map((id) => `${ARMORS[id].emoji} ${ARMORS[id].name}${eq(hero.armor === id)}`);
+  const rods = hero.owned.varas.map((id) => `${RODS[id].emoji} ${RODS[id].name}${eq(hero.rod === id)}`);
+  const items = Object.entries(hero.inventory || {}).map(([id, qty]) => `${ITEMS[id]?.emoji || "📦"} ${ITEMS[id]?.name || id} ×*${qty}*`);
+  const treasures = Object.entries(hero.tesouros || {}).map(([id, qty]) => `${SELLABLES[id]?.emoji || "💎"} ${SELLABLES[id]?.name || id} ×*${qty}*`);
+  const treasureValue = Object.entries(hero.tesouros || {}).reduce((sum, [id, qty]) => sum + (SELLABLES[id]?.sell || 0) * qty, 0);
+  const treasureTitle = treasures.length ? `Tesouros · vale ${fmt(treasureValue)} 🪙` : "Tesouros";
+
+  return `🎒 *MOCHILA*
+👤 ${at(playerId)}
+${DIV}
+${block("🗡️", "Armas", weapons, "nenhuma arma")}
+${block("🛡️", "Armaduras", armors, "nenhuma armadura")}
+${block("🎣", "Varas", rods, "nenhuma vara")}
+${block("🧪", "Itens", items, "nenhum item")}
+${block("💎", treasureTitle, treasures, "nenhum tesouro")}
+${DIV}
 💡 *${p}r usar pocao* · *${p}r equipar <nome>* · *${p}r vender tudo*`;
 }
 
@@ -1156,7 +1186,7 @@ ${goldLine}
             `${MEDALS[index] || `*${index + 1}.*`} ${at(hero.jogador)} · Nv.${hero.level} · 💪 ${fmt(power)} · 🏆 ${hero.pvp.vitorias}V`,
         );
         return sendReply(
-          `🏆 *RANKING DO RPG* 🏆\n💪 Poder = Nível×100 + ATK + DEF\n\n${lines.join("\n")}`,
+          `🏆 *RANKING DO RPG* 🏆\n${DIV}\n${lines.join("\n")}\n${DIV}\n💪 _Poder = Nível×100 + ATK + DEF_`,
           ranking.map(({ hero }) => hero.jogador),
         );
       }
