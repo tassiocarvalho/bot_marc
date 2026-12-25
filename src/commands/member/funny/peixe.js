@@ -1,7 +1,7 @@
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import { addGold, enrollPlayer, getGold } from "../../../services/gold.js";
-import { rollFishingTreasure } from "../../../services/rpg.js";
+import { equippedRod, rollFishingTreasure } from "../../../services/rpg.js";
 import { addFishingCatch, isActiveRpgGroup } from "../../../utils/database.js";
 import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
@@ -356,8 +356,16 @@ export default {
           ? `\n🪙 ${goldEarned} gold`
           : "";
 
+    // Mostra a vara em uso (só onde o RPG está ligado). Sem vara comprada, a
+    // "Vara Padrão"; com vara equipada no /r, o nome dela.
+    let rodLine = "";
+    if (isGroup && isActiveRpgGroup(remoteJid)) {
+      const rod = equippedRod(remoteJid, player);
+      if (rod) rodLine = `🎣 Vara: ${rod.emoji} *${rod.name}*\n`;
+    }
+
     await sendReply(
-      `🎣 *PESCARIA* 🎣\n${result.title}\n\n${visual}\n\n${body}${goldLine}${treasureLine}`,
+      `🎣 *PESCARIA* 🎣\n${result.title}\n${rodLine}\n${visual}\n\n${body}${goldLine}${treasureLine}`,
       [userLid],
     );
   },

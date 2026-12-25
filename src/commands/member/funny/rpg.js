@@ -120,8 +120,8 @@ Seu pet do *${p}pet* luta do seu lado! 🐾
 
 📋 *Comandos*
 👤 *${p}r* — sua ficha · *${p}r @fulano* — espiar
-🐗 *${p}r cacar [área]* — caça um monstro (5 min)
-💼 *${p}r trabalhar [lugar]* — renda garantida (30 min)
+🐗 *${p}r cacar [área]* — caça um monstro (gasta ❤️ vida e ⚡ energia)
+💼 *${p}r trabalhar [lugar]* — renda garantida (gasta ⚡ energia)
 🗺️ *${p}r lugares* — mapa de áreas e trabalhos
 ⚔️ *${p}r atacar @fulano* — duelo PvP (10 min)
 🏪 *${p}r loja* · 🛒 *${p}r comprar espada*
@@ -148,10 +148,17 @@ function helpCombat(p) {
 
 ❤️ *Vida (HP)*
 • Começa em 115 e cresce +15 por nível
-• Volta sozinha: *20% do máximo a cada 30 min*
+• *Caçar* gasta vida (a luta machuca); *trabalhar* não
+• Volta sozinha descansando: *20% do máximo a cada 30 min* (proporcional ao nível)
 • 💤 Com seu pet dormindo no *${p}pet*, volta *2× mais rápido*
-• Abaixo de ${Math.round(MIN_HP_TO_FIGHT * 100)}% você não caça nem ataca
-• Poções curam na hora: *${p}r usar pocao*
+• Abaixo de ${Math.round(MIN_HP_TO_FIGHT * 100)}% você não caça; nocauteado (0) também não trabalha
+• Poção de cura na hora (50% do HP): *${p}r usar pocao*
+
+⚡ *Energia*
+• *Caçar e trabalhar gastam energia* — é o que limita (não tem mais tempo de espera!)
+• Volta sozinha descansando, igual à vida (2× com o pet dormindo)
+• *Sem energia* o pet não caça nem trabalha
+• Recarrega na hora: *${p}r usar energia* 🔋
 
 🗡️ *Ataque e 🛡️ Defesa*
 • Crescem com o nível, a arma, a armadura e o pet
@@ -194,6 +201,7 @@ function helpShop(p) {
 
   return `🏪 *LOJA DO RPG*
 Pague com o gold do grupo (o mesmo do *${p}gold*).
+💸 O gold gasto na loja vai pro *banco central* — vira prêmio da *${p}loteria*!
 
 🗡️ *Armas*
 ${weapons}
@@ -246,10 +254,12 @@ Ainda sem pet? *${p}pet adotar gato Mingau* 🐱 ou *${p}pet adotar cachorro Rex
 function helpLimits(p) {
   return `⏳ *TEMPOS, LIMITES E PROTEÇÕES*
 
-⏱️ *Tempo entre usos*
-• 🐗 Caçar: ${formatWait(COOLDOWNS.cacar)}
-• 💼 Trabalhar: ${formatWait(COOLDOWNS.trabalhar)}
-• ⚔️ Atacar: ${formatWait(COOLDOWNS.atacar)}
+⚡ *Energia e vida (não tem mais tempo de espera!)*
+• 🐗 Caçar gasta ❤️ vida e ⚡ energia · 💼 Trabalhar gasta ⚡ energia
+• Sem energia não faz nenhum dos dois; nocauteado (0 HP) não trabalha
+• Vida e energia voltam sozinhas descansando (2× com o pet dormindo)
+• Atalhos pra repor na hora: *${p}r usar pocao* ❤️ · *${p}r usar energia* ⚡
+• ⚔️ Só o duelo tem tempo de espera: ${formatWait(COOLDOWNS.atacar)}
 
 📅 *Por dia* (vira à meia-noite de Brasília)
 • ${HUNTS_FULL_PER_DAY} caçadas com recompensa cheia; depois rendem ${Math.round(HUNT_TIRED_MULT * 100)}%
@@ -274,7 +284,7 @@ function helpFishing(p) {
   const treasures = Object.keys(RARITIES)
     .map((rarity) => {
       const list = Object.values(SELLABLES).filter((t) => t.rarity === rarity);
-      const usable = { incomum: "🧪 Poção Menor", raro: "⚗️ Poção Maior, 🔥 Elixir", epico: "📜 Pergaminho" }[rarity];
+      const usable = { incomum: "🧪 Poção de Cura", raro: "⚗️ Poção Maior, 🔥 Elixir", epico: "📜 Pergaminho" }[rarity];
       const sellText = list.map((t) => `${t.emoji} ${t.name} (${fmt(t.sell)})`).join(", ");
       return `${RARITIES[rarity].emoji} *${RARITIES[rarity].label}:* ${sellText}${usable ? ` · ${usable}` : ""}`;
     })
@@ -324,7 +334,7 @@ function helpPlaces(p) {
 
 💼 *Trabalhar num lugar:* *${p}r trabalhar forja* (ou *${p}r t 4*)
 • Lugares melhores liberam com o nível e dão *bem mais XP*
-• Trabalho é seguro: nunca perde HP
+• Trabalho é seguro: nunca perde ❤️ HP, mas gasta ⚡ energia
 • ${pct(WORK_FIND_CHANCE)} de chance de achar um item no expediente
 
 📅 O teto de ${fmt(PVE_GOLD_CAP)} gold/dia em PvE continua valendo. Depois dele, só XP.
@@ -434,14 +444,16 @@ function fichaText(hero, playerId, now, p) {
   else if (account.shielded) buffs.push("🛡️ Escudo");
   if (hero.novato && hero.level <= NOVICE_MAX_LEVEL) buffs.push("🐣 Novato (protegido)");
 
+  const full = stats.energy >= stats.maxEnergy;
   return `⚔️ *Herói ${at(playerId)}* — Nv.${hero.level}
 ✨ XP ${fmt(hero.xp)}/${fmt(need)} ${xpBar(hero.xp, need)}
-❤️ ${fmt(stats.hp)}/${fmt(stats.maxHp)} · 🗡️ ${fmt(stats.atk)} · 🛡️ ${fmt(stats.def)}
+❤️ ${fmt(stats.hp)}/${fmt(stats.maxHp)} · ⚡ ${fmt(stats.energy)}/${fmt(stats.maxEnergy)}${full ? "" : " (descansando...)"}
+🗡️ ${fmt(stats.atk)} · 🛡️ ${fmt(stats.def)}
 🎒 ${gear}
 🗺️ Caça: ${zoneOf(hero)} · Trabalho: ${placeOf(hero)}
 ${petLine}
 🪙 ${fmt(account.gold)} gold · 🏆 ${hero.pvp.vitorias}V / ${hero.pvp.derrotas}D
-⏳ 🐗 ${ready(cds.cacar)} · 💼 ${ready(cds.trabalhar)} · ⚔️ ${ready(cds.atacar)}${buffs.length ? `\n${buffs.join(" · ")}` : ""}`;
+⚔️ Duelo: ${ready(cds.atacar)}${buffs.length ? `\n${buffs.join(" · ")}` : ""}`;
 }
 
 function shopText(category, hero, p) {
@@ -656,8 +668,10 @@ ${goldLine}
           );
         }
 
-        if (result.outcome === "COOLDOWN") {
-          throw new WarningError(`⏳ Você ainda está se recuperando da última caçada. Volte em *${formatWait(result.waitMs)}*.`);
+        if (result.outcome === "NO_ENERGY") {
+          throw new WarningError(
+            `😮‍💨 Seu pet está *sem energia* pra caçar (⚡ ${fmt(result.energy)}/${fmt(result.maxEnergy)}).\nDescanse (a energia volta sozinha, *${formatWait(result.regenMs)}*) ou use *${p}r usar energia*.`,
+          );
         }
         if (result.outcome === "TOO_WEAK") {
           throw new WarningError(
@@ -684,7 +698,7 @@ ${goldLine}
         const lines = [
           `${where}${bossAlert}`,
           `${result.boss ? "👑 *CHEFE DERROTADO!*" : "🐗 *VITÓRIA!*"} Derrotou ${m}${result.crits ? " com golpe crítico 💥" : ""}`,
-          `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · ❤️ ${fmt(result.hp)}/${fmt(result.maxHp)}`,
+          `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · ❤️ ${fmt(result.hp)}/${fmt(result.maxHp)} · ⚡ ${fmt(result.energy)}/${fmt(result.maxEnergy)}`,
         ];
         if (result.chest) lines.push(`🎁 Achou um baú: *${result.chest.emoji} ${result.chest.name}*!`);
         if (result.tired) lines.push(`😮‍💨 Já passou de ${HUNTS_FULL_PER_DAY} caçadas hoje: recompensa reduzida.`);
@@ -706,12 +720,19 @@ ${goldLine}
             `🔒 *${result.place.emoji} ${result.place.name}* libera no *Nv${result.place.min}* (você é Nv${result.level}).\nVeja onde já pode trabalhar: *${p}r lugares*`,
           );
         }
-        if (result.outcome === "COOLDOWN") {
-          throw new WarningError(`⏳ Expediente encerrado! Volte ao trabalho em *${formatWait(result.waitMs)}*.`);
+        if (result.outcome === "NO_ENERGY") {
+          throw new WarningError(
+            `😮‍💨 Seu pet está *sem energia* pra trabalhar (⚡ ${fmt(result.energy)}/${fmt(result.maxEnergy)}).\nDescanse (volta sozinha, *${formatWait(result.regenMs)}*) ou use *${p}r usar energia*.`,
+          );
+        }
+        if (result.outcome === "TOO_WEAK") {
+          throw new WarningError(
+            `🤕 Você está nocauteado (❤️ ${fmt(result.hp)}/${fmt(result.maxHp)}) e não consegue trabalhar.\nUse *${p}r usar pocao* ou descanse *${formatWait(result.regenMs)}*.`,
+          );
         }
         const lines = [
           `${result.place.emoji} _${result.place.name}_ — ${at(playerId)} ${result.job}`,
-          `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · Saldo: ${fmt(result.total)}`,
+          `🪙 +${fmt(result.gold)} gold · ✨ +${fmt(result.xp)} XP · ⚡ ${fmt(result.energy)}/${fmt(result.maxEnergy)} · Saldo: ${fmt(result.total)}`,
         ];
         if (result.found) lines.push(`🎁 Achou no expediente: *${result.found.emoji} ${result.found.name}*!`);
         if (result.capped) lines.push(`📅 Teto de ${fmt(PVE_GOLD_CAP)} gold do dia em PvE atingido.`);
@@ -837,13 +858,17 @@ ${goldLine}
         if (!name) throw new WarningError(`🧪 Ex.: *${p}r usar pocao* · Veja seus itens em *${p}r mochila*`);
         const result = useItem(remoteJid, playerId, name, now);
         if (result.outcome === "TREASURE") throw new WarningError(`💎 ${result.item.emoji} *${result.item.name}* é tesouro: venda com *${p}r vender ${result.item.id}*`);
-        if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é um item usável. Itens: pocao, pocaomaior, elixir, pergaminho`);
+        if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é um item usável. Itens: pocao, pocaomaior, energia, elixir, pergaminho`);
         if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
         if (result.outcome === "NONE") throw new WarningError(`🎒 Você não tem ${result.item.emoji} *${result.item.name}*. Compre: *${p}r comprar ${result.item.id}*`);
         if (result.outcome === "FULL_HP") throw new WarningError("💚 Seu HP já está cheio! Guarde a poção para depois.");
-        const effect = result.item.heal
-          ? `❤️ HP: ${fmt(result.hp)}/${fmt(result.maxHp)}`
-          : `⏳ Ativo por ${formatWait(result.buffUntil - now)}`;
+        if (result.outcome === "FULL_ENERGY") throw new WarningError("🔋 Sua energia já está cheia! Guarde a poção para depois.");
+        const effect =
+          result.item.healPct || result.item.heal
+            ? `❤️ HP: ${fmt(result.hp)}/${fmt(result.maxHp)}`
+            : result.item.energyPct
+              ? `⚡ Energia: ${fmt(result.energy)}/${fmt(result.maxEnergy)}`
+              : `⏳ Ativo por ${formatWait(result.buffUntil - now)}`;
         return sendReply(`${result.item.emoji} ${at(playerId)} usou *${result.item.name}*! ${effect}\n🎒 Restam: ${result.left}`, [playerId]);
       }
 

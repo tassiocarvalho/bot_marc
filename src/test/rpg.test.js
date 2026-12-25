@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { addGold, buyShield, getGold, setGoldFile } from "../services/gold.js";
+import { getBanco, setBancoFile } from "../services/banco.js";
 import { adoptPet, loadPet, savePet, setPetsDir, wakeUp } from "../services/pet.js";
 import {
   BOSS_XP_MULT,
@@ -69,6 +70,7 @@ function hero(player, changes = {}) {
 beforeEach(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rpg-"));
   setGoldFile(path.join(tmp, "gold.json"));
+  setBancoFile(path.join(tmp, "banco.json")); // loja deposita no banco: isola do real
   setPetsDir(path.join(tmp, "pets"));
   setRpgDir(path.join(tmp, "rpg"));
   setRandom(() => 0.5);
@@ -110,15 +112,35 @@ describe("rpg: entrada", () => {
 });
 
 describe("rpg: caçada e trabalho", () => {
-  it("caçada vence, dá gold e XP, e respeita o tempo de espera", () => {
+  it("caçada vence, dá gold e XP, e caçar não tem mais cooldown (gasta energia)", () => {
     ready(A);
     const before = getGold(G, A);
     const result = hunt(G, A, T);
     assert.equal(result.outcome, "VICTORY");
     assert.ok(result.gold > 0);
     assert.equal(getGold(G, A), before + result.gold);
-    assert.equal(hunt(G, A, T + MIN).outcome, "COOLDOWN");
-    assert.notEqual(hunt(G, A, T + COOLDOWNS.cacar).outcome, "COOLDOWN");
+    assert.ok(result.energy < result.maxEnergy); // gastou energia
+    // sem tempo de espera: caçar de novo na hora não dá COOLDOWN
+    assert.notEqual(hunt(G, A, T + 1000).outcome, "COOLDOWN");
+  });
+
+  it("sem energia não caça nem trabalha; sem vida (KO) não trabalha", () => {
+    ready(A);
+    hero(A, { energy: 5, energyAt: T, hp: 9999, hpAt: T });
+    assert.equal(hunt(G, A, T).outcome, "NO_ENERGY");
+    assert.equal(work(G, A, T).outcome, "NO_ENERGY");
+
+    hero(A, { energy: 100, energyAt: T, hp: 0, hpAt: T });
+    assert.equal(work(G, A, T).outcome, "TOO_WEAK");
+    assert.equal(hunt(G, A, T).outcome, "TOO_WEAK"); // sem vida também não caça
+  });
+
+  it("a energia volta sozinha com o tempo", () => {
+    ready(A);
+    hero(A, { energy: 0, energyAt: T });
+    // 30 min depois: +20% do máximo = 20 de energia
+    const h = loadHero(G, A, T + 30 * MIN);
+    assert.equal(Math.round(h.energy), 20);
   });
 
   it("teto diário de gold em PvE", () => {
@@ -128,7 +150,7 @@ describe("rpg: caçada e trabalho", () => {
     const first = work(G, A, T);
     assert.equal(first.gold, 5);
     assert.equal(first.capped, true);
-    assert.equal(work(G, A, T + COOLDOWNS.trabalhar).gold, 0);
+    assert.equal(work(G, A, T + 30 * MIN).gold, 0);
     // No dia seguinte o teto zera.
     assert.ok(work(G, A, T + DAY).gold > 0);
   });
@@ -229,15 +251,35 @@ describe("rpg: loja, mochila e pet", () => {
     assert.equal(buy(G, A, "perola", 1, T).outcome, "NOT_FOR_SALE");
   });
 
+  it("o gold gasto na loja vai pro banco central", () => {
+    ready(A, 700);
+    hero(A);
+    const bankBefore = getBanco(G);
+    assert.equal(buy(G, A, "adaga", 1, T).outcome, "BOUGHT");
+    assert.equal(getBanco(G), bankBefore + WEAPONS.adaga.price);
+  });
+
+  it("poção de energia recarrega e não é gasta com energia cheia", () => {
+    ready(A);
+    hero(A);
+    buy(G, A, "energia", 2, T);
+    assert.equal(useItem(G, A, "energia", T).outcome, "FULL_ENERGY");
+    hero(A, { energy: 10, energyAt: T });
+    const used = useItem(G, A, "energia", T);
+    assert.equal(used.outcome, "USED");
+    assert.equal(used.energy, 60); // 10 + 50% de 100
+  });
+
   it("poção cura e não é gasta com HP cheio", () => {
     ready(A);
     hero(A);
     buy(G, A, "pocao", 2, T);
     assert.equal(useItem(G, A, "pocao", T).outcome, "FULL_HP");
     hero(A, { hp: 10, hpAt: T });
-    const used = useItem(G, A, "Poção Menor", T);
+    const used = useItem(G, A, "Poção de Cura", T);
     assert.equal(used.outcome, "USED");
-    assert.equal(used.hp, 60);
+    // cura 50% do HP máximo (nível 1 = 115): 10 + round(57,5) = 68
+    assert.equal(used.hp, 68);
     assert.equal(used.left, 1);
   });
 
@@ -444,16 +486,16 @@ describe("rpg: áreas de caça, chefes e lugares de trabalho", () => {
     ready(A);
     hero(A, { level: 12, ...strong });
     assert.equal(hunt(G, A, T).zone.id, "vale");
-    assert.equal(hunt(G, A, T + COOLDOWNS.cacar, "proibida").zone.id, "proibida");
-    assert.equal(hunt(G, A, T + 2 * COOLDOWNS.cacar).zone.id, "proibida");
+    assert.equal(hunt(G, A, T + 5 * MIN, "proibida").zone.id, "proibida");
+    assert.equal(hunt(G, A, T + 10 * MIN).zone.id, "proibida");
   });
 
   it("área mais difícil dá mais XP", () => {
     ready(A);
     hero(A, { level: 12, ...strong, hp: 9999, hpAt: T });
     const easy = hunt(G, A, T, "floresta");
-    hero(A, { hp: 9999, hpAt: T + COOLDOWNS.cacar });
-    const hard = hunt(G, A, T + COOLDOWNS.cacar, "proibida");
+    hero(A, { hp: 9999, hpAt: T + 5 * MIN });
+    const hard = hunt(G, A, T + 5 * MIN, "proibida");
     assert.equal(easy.outcome, "VICTORY");
     assert.equal(hard.outcome, "VICTORY");
     assert.ok(hard.xp > easy.xp * 2);
@@ -477,9 +519,9 @@ describe("rpg: áreas de caça, chefes e lugares de trabalho", () => {
     const forge = work(G, A, T, "forja");
     assert.equal(forge.place.id, "forja");
     assert.equal(forge.xp, 55);
-    const again = work(G, A, T + COOLDOWNS.trabalhar);
+    const again = work(G, A, T + 30 * MIN);
     assert.equal(again.place.id, "forja");
-    const mine = work(G, A, T + 2 * COOLDOWNS.trabalhar, "mina");
+    const mine = work(G, A, T + 60 * MIN, "mina");
     assert.equal(mine.xp, 10);
   });
 

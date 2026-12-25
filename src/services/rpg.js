@@ -20,6 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { addGold, getGold, hasShield, spendGold } from "./gold.js";
+import { depositBanco } from "./banco.js";
 import { isSleeping, loadPet, moodOf, needOf } from "./pet.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -47,9 +48,10 @@ const DAY = 24 * HOUR;
 // ───────────────────────── AJUSTES DO JOGO ─────────────────────────
 export const MAX_LEVEL = 50;
 
+// Caçar e trabalhar NÃO têm mais cooldown de tempo: o que limita é a energia
+// (gasta ao trabalhar/caçar) e a vida (gasta ao caçar). Só o duelo (atacar)
+// mantém um tempo de espera, pra não virar spam de PvP.
 export const COOLDOWNS = {
-  cacar: 5 * MINUTE,
-  trabalhar: 30 * MINUTE,
   atacar: 10 * MINUTE,
 };
 
@@ -60,13 +62,25 @@ export const HUNT_TIRED_MULT = 0.2;
 export const PVE_GOLD_CAP = 300;
 export const CHEST_CHANCE = 0.05;
 
-/** HP volta 20% do máximo a cada 30 min. */
+/** HP volta 20% do máximo a cada 30 min (proporcional ao máximo de cada nível). */
 export const HP_REGEN_FRACTION = 0.2;
 export const HP_REGEN_PERIOD = 30 * MINUTE;
-/** Sono reparador: enquanto o pet dorme no /pet, o HP do herói volta 2× mais rápido. */
+/** Sono reparador: enquanto o pet dorme no /pet, HP e energia voltam 2× mais rápido. */
 export const SLEEP_REGEN_MULT = 2;
-/** Abaixo disso não dá para caçar nem atacar. */
+/** Abaixo disso (fração do HP máximo) não dá para caçar nem atacar. */
 export const MIN_HP_TO_FIGHT = 0.1;
+
+// ───────────────────────── ENERGIA ─────────────────────────
+// Energia é o "fôlego" do herói/pet. Trabalhar e caçar gastam energia; ela
+// volta sozinha com o tempo (descansando), igual ao HP, e 2× dormindo.
+// Máximo fixo pra todos: a recuperação é proporcional (% do máximo por período),
+// então todo nível recupera na mesma velocidade relativa.
+export const MAX_ENERGY = 100;
+export const ENERGY_REGEN_FRACTION = 0.2; // 20% a cada período
+export const ENERGY_REGEN_PERIOD = 30 * MINUTE; // energia cheia em ~2h30
+export const HUNT_ENERGY_COST = 10; // caçar gasta energia (além da vida)
+export const WORK_ENERGY_COST = 15; // trabalhar gasta energia
+/** Abaixo do custo da ação, não dá pra fazer (sem energia não luta nem trabalha). */
 
 // PvP
 export const PVP_STEAL_RATE = 0.03;
@@ -99,8 +113,9 @@ export const ARMORS = {
 };
 
 export const ITEMS = {
-  pocao: { id: "pocao", name: "Poção Menor", emoji: "🧪", price: 40, heal: 50, text: "+50 HP na hora" },
-  pocaomaior: { id: "pocaomaior", name: "Poção Maior", emoji: "⚗️", price: 150, heal: 250, text: "+250 HP na hora" },
+  pocao: { id: "pocao", name: "Poção de Cura", emoji: "🧪", price: 60, healPct: 0.5, text: "cura 50% do HP na hora" },
+  pocaomaior: { id: "pocaomaior", name: "Poção Maior", emoji: "⚗️", price: 180, healPct: 1, text: "cura 100% do HP (cheio)" },
+  energia: { id: "energia", name: "Poção de Energia", emoji: "🔋", price: 80, energyPct: 0.5, text: "+50% de energia na hora" },
   elixir: { id: "elixir", name: "Elixir de Fúria", emoji: "🔥", price: 250, buff: "furia", ms: 30 * MINUTE, text: "+20% ATK por 30 min" },
   pergaminho: { id: "pergaminho", name: "Pergaminho de Sabedoria", emoji: "📜", price: 400, buff: "sabedoria", ms: HOUR, text: "+50% XP por 1 h" },
 };
@@ -174,8 +189,9 @@ const ALIASES = {
   aco: "aco", placas: "aco", placasdeaco: "aco",
   manto: "manto", mantodovazio: "manto",
   dragao: "dragao", armaduradedragao: "dragao", armaduradragao: "dragao",
-  pocao: "pocao", pocaomenor: "pocao", potion: "pocao",
+  pocao: "pocao", pocaomenor: "pocao", pocaodecura: "pocao", cura: "pocao", potion: "pocao",
   pocaomaior: "pocaomaior", maior: "pocaomaior",
+  energia: "energia", pocaodeenergia: "energia", pocaoenergia: "energia", bateria: "energia", stamina: "energia",
   elixir: "elixir", furia: "elixir", elixirdefuria: "elixir",
   pergaminho: "pergaminho", sabedoria: "pergaminho", pergaminhodesabedoria: "pergaminho",
   bambu: "bambu", varadebambu: "bambu", varabambu: "bambu", vara: "bambu",
@@ -489,6 +505,8 @@ function freshHero(groupId, playerId, now) {
     xp: 0,
     hp: 100 + 15,
     hpAt: now,
+    energy: MAX_ENERGY,
+    energyAt: now,
     weapon: null,
     armor: null,
     rod: null,
@@ -519,6 +537,9 @@ function migrate(hero) {
   hero.owned.armaduras ??= [];
   hero.owned.varas ??= [];
   hero.rod ??= null;
+  // Fichas criadas antes da energia: começam cheias (energyAt=0 → applyRegen enche).
+  if (typeof hero.energy !== "number") hero.energy = MAX_ENERGY;
+  if (typeof hero.energyAt !== "number") hero.energyAt = 0;
   hero.inventory ??= {};
   hero.tesouros ??= {};
   hero.buffs ??= {};
@@ -584,6 +605,11 @@ export function maxHpOf(hero) {
   return 100 + 15 * hero.level + (armor?.hp || 0);
 }
 
+/** Energia máxima (fixa pra todos; a recuperação é proporcional). */
+export function maxEnergyOf() {
+  return MAX_ENERGY;
+}
+
 /** Janela [inicio, fim] do último sono do pet do dono do herói, ou null. */
 function petSleepWindow(hero, now) {
   if (!hero.grupo || !hero.jogador) return null;
@@ -606,16 +632,34 @@ function sleptBetween(window, from, to) {
   return Math.max(0, Math.min(to, window.fim) - Math.max(from, window.inicio));
 }
 
-function applyRegen(hero, now) {
-  const max = maxHpOf(hero);
-  const from = hero.hpAt || now;
+/** Quanto um recurso regenera de `fromTs` até `now` (com sono reparador 2×). */
+function regenGain(window, fromTs, now, period, fraction, max) {
+  const from = fromTs || now;
   const elapsed = Math.max(0, now - from);
-  // Tempo com o pet dormindo conta em dobro (sono reparador).
-  const slept = elapsed > 0 ? sleptBetween(petSleepWindow(hero, now), from, now) : 0;
+  if (elapsed <= 0) return 0;
+  const slept = sleptBetween(window, from, now);
   const effective = elapsed + slept * (SLEEP_REGEN_MULT - 1);
-  const regen = (effective / HP_REGEN_PERIOD) * HP_REGEN_FRACTION * max;
-  hero.hp = Math.min(max, (hero.hp ?? max) + regen);
+  return (effective / period) * fraction * max;
+}
+
+function applyRegen(hero, now) {
+  // A janela de sono do pet vale para HP e energia (sono reparador em ambos).
+  const window = petSleepWindow(hero, now);
+
+  const maxHp = maxHpOf(hero);
+  hero.hp = Math.min(
+    maxHp,
+    (hero.hp ?? maxHp) + regenGain(window, hero.hpAt, now, HP_REGEN_PERIOD, HP_REGEN_FRACTION, maxHp),
+  );
   hero.hpAt = now;
+
+  const maxEn = maxEnergyOf(hero);
+  hero.energy = Math.min(
+    maxEn,
+    (hero.energy ?? maxEn) + regenGain(window, hero.energyAt, now, ENERGY_REGEN_PERIOD, ENERGY_REGEN_FRACTION, maxEn),
+  );
+  hero.energyAt = now;
+
   return hero;
 }
 
@@ -670,6 +714,8 @@ export function statsOf(hero, now = Date.now()) {
     def,
     maxHp: maxHpOf(hero),
     hp: Math.floor(hero.hp),
+    energy: Math.floor(hero.energy ?? MAX_ENERGY),
+    maxEnergy: maxEnergyOf(hero),
     crit: weapon?.crit || 0,
     magic: weapon?.magic || 0,
     pierce: weapon?.pierce || 0,
@@ -794,13 +840,22 @@ export function hunt(groupId, playerId, now = Date.now(), zoneText = "") {
     zone = last && hero.level >= last.min ? last : bestUnlocked(HUNT_ZONES, hero.level);
   }
 
-  const wait = cooldownLeft(hero, "cacar", now);
-  if (wait > 0) return { outcome: "COOLDOWN", waitMs: wait };
-
   const stats = statsOf(hero, now);
   if (stats.hp < stats.maxHp * MIN_HP_TO_FIGHT) {
     return { outcome: "TOO_WEAK", hp: stats.hp, maxHp: stats.maxHp, regenMs: msToFightHp(hero, now) };
   }
+  if ((hero.energy ?? MAX_ENERGY) < HUNT_ENERGY_COST) {
+    return {
+      outcome: "NO_ENERGY",
+      energy: Math.floor(hero.energy ?? 0),
+      maxEnergy: maxEnergyOf(hero),
+      regenMs: msToEnergy(hero, HUNT_ENERGY_COST, now),
+    };
+  }
+
+  // Caçar cansa: gasta energia (a vida é gasta no combate logo abaixo).
+  hero.energy = Math.max(0, (hero.energy ?? MAX_ENERGY) - HUNT_ENERGY_COST);
+  hero.energyAt = now;
 
   hero.lastZone = zone.id;
   const isBoss = random() < BOSS_CHANCE;
@@ -822,10 +877,14 @@ export function hunt(groupId, playerId, now = Date.now(), zoneText = "") {
 
   hero.hp = result.hpA;
   hero.hpAt = now;
-  hero.cooldowns.cacar = now + COOLDOWNS.cacar;
 
   const daily = ensureDaily(hero, now);
-  const base = { monster, zone, boss: isBoss, hp: Math.floor(hero.hp), maxHp: stats.maxHp, crits: result.crits };
+  const base = {
+    monster, zone, boss: isBoss,
+    hp: Math.floor(hero.hp), maxHp: stats.maxHp,
+    energy: Math.floor(hero.energy), maxEnergy: maxEnergyOf(hero),
+    crits: result.crits,
+  };
 
   if (result.hpA <= 0) {
     saveHero(hero);
@@ -892,8 +951,22 @@ export function work(groupId, playerId, now = Date.now(), placeText = "") {
     place = last && hero.level >= last.min ? last : bestUnlocked(WORK_PLACES, hero.level);
   }
 
-  const wait = cooldownLeft(hero, "trabalhar", now);
-  if (wait > 0) return { outcome: "COOLDOWN", waitMs: wait };
+  // Sem vida (nocauteado) não trabalha; precisa se curar/descansar antes.
+  if (hero.hp < 1) {
+    return { outcome: "TOO_WEAK", hp: Math.floor(hero.hp), maxHp: maxHpOf(hero), regenMs: msToFightHp(hero, now) };
+  }
+  // Sem energia não trabalha.
+  if ((hero.energy ?? MAX_ENERGY) < WORK_ENERGY_COST) {
+    return {
+      outcome: "NO_ENERGY",
+      energy: Math.floor(hero.energy ?? 0),
+      maxEnergy: maxEnergyOf(hero),
+      regenMs: msToEnergy(hero, WORK_ENERGY_COST, now),
+    };
+  }
+
+  hero.energy = Math.max(0, (hero.energy ?? MAX_ENERGY) - WORK_ENERGY_COST);
+  hero.energyAt = now;
 
   hero.lastWork = place.id;
   const daily = ensureDaily(hero, now);
@@ -902,7 +975,6 @@ export function work(groupId, playerId, now = Date.now(), placeText = "") {
   const xp = Math.round(place.xp * (buffActive(hero, "sabedoria", now) ? WISDOM_XP_MULT : 1));
 
   daily.pveGold += gold;
-  hero.cooldowns.trabalhar = now + COOLDOWNS.trabalhar;
   const levelBefore = hero.level;
   const levelsUp = gainXp(hero, xp);
   const found = random() < WORK_FIND_CHANCE ? rollChestItem() : null;
@@ -917,6 +989,8 @@ export function work(groupId, playerId, now = Date.now(), placeText = "") {
     gold,
     xp,
     total,
+    energy: Math.floor(hero.energy),
+    maxEnergy: maxEnergyOf(hero),
     capped: pveGoldRoom(daily) === 0,
     found: found ? ITEMS[found] : null,
     levelsUp,
@@ -932,6 +1006,18 @@ function msToFightHp(hero, now = Date.now()) {
   if (missing <= 0) return 0;
   const normal = (missing / (max * HP_REGEN_FRACTION)) * HP_REGEN_PERIOD;
   // Se o pet está dormindo agora, esse trecho rende em dobro.
+  const window = petSleepWindow(hero, now);
+  const sleepLeft = window ? Math.max(0, window.fim - Math.max(now, window.inicio)) : 0;
+  if (sleepLeft * SLEEP_REGEN_MULT >= normal) return Math.ceil(normal / SLEEP_REGEN_MULT);
+  return Math.ceil(normal - sleepLeft * (SLEEP_REGEN_MULT - 1));
+}
+
+/** Quanto tempo até a energia chegar em `need` (considera o sono reparador). */
+function msToEnergy(hero, need, now = Date.now()) {
+  const max = maxEnergyOf(hero);
+  const missing = need - (hero.energy ?? max);
+  if (missing <= 0) return 0;
+  const normal = (missing / (max * ENERGY_REGEN_FRACTION)) * ENERGY_REGEN_PERIOD;
   const window = petSleepWindow(hero, now);
   const sleepLeft = window ? Math.max(0, window.fim - Math.max(now, window.inicio)) : 0;
   if (sleepLeft * SLEEP_REGEN_MULT >= normal) return Math.ceil(normal / SLEEP_REGEN_MULT);
@@ -1070,6 +1156,7 @@ export function buy(groupId, playerId, text, quantity = 1, now = Date.now()) {
     const price = item.price * qty;
     const paid = spendGold(groupId, playerId, price);
     if (!paid.ok) return { outcome: "NO_GOLD", price, have: paid.have, item, kind };
+    depositBanco(groupId, price); // o gold da loja vai pro banco central
     hero.inventory[item.id] = (hero.inventory[item.id] || 0) + qty;
     saveHero(hero);
     return { outcome: "BOUGHT", item, kind, qty, price, total: paid.total };
@@ -1081,6 +1168,7 @@ export function buy(groupId, playerId, text, quantity = 1, now = Date.now()) {
 
   const paid = spendGold(groupId, playerId, item.price);
   if (!paid.ok) return { outcome: "NO_GOLD", price: item.price, have: paid.have, item, kind };
+  depositBanco(groupId, item.price); // o gold da loja vai pro banco central
 
   hero.owned[list].push(item.id);
   hero[SLOT[kind]] = item.id;
@@ -1117,18 +1205,27 @@ export function useItem(groupId, playerId, text, now = Date.now()) {
   if (!hero.inventory[item.id]) return { outcome: "NONE", item };
 
   const max = maxHpOf(hero);
-  if (item.heal && hero.hp >= max) return { outcome: "FULL_HP", item };
+  const maxEn = maxEnergyOf(hero);
+  const heals = item.healPct || item.heal;
+  if (heals && hero.hp >= max) return { outcome: "FULL_HP", item };
+  if (item.energyPct && (hero.energy ?? maxEn) >= maxEn) return { outcome: "FULL_ENERGY", item };
 
   hero.inventory[item.id] -= 1;
   if (hero.inventory[item.id] <= 0) delete hero.inventory[item.id];
 
-  if (item.heal) {
+  if (item.healPct) {
+    hero.hp = Math.min(max, hero.hp + Math.round(max * item.healPct));
+    hero.hpAt = now;
+  } else if (item.heal) {
     hero.hp = Math.min(max, hero.hp + item.heal);
+    hero.hpAt = now;
+  } else if (item.energyPct) {
+    hero.energy = Math.min(maxEn, (hero.energy ?? maxEn) + Math.round(maxEn * item.energyPct));
+    hero.energyAt = now;
   } else if (item.buff) {
     const from = Math.max(now, hero.buffs[item.buff] || 0);
     hero.buffs[item.buff] = from + item.ms;
   }
-  hero.hpAt = now;
   saveHero(hero);
 
   return {
@@ -1136,6 +1233,8 @@ export function useItem(groupId, playerId, text, now = Date.now()) {
     item,
     hp: Math.floor(hero.hp),
     maxHp: max,
+    energy: Math.floor(hero.energy ?? maxEn),
+    maxEnergy: maxEn,
     buffUntil: item.buff ? hero.buffs[item.buff] : 0,
     left: hero.inventory[item.id] || 0,
   };
@@ -1232,6 +1331,19 @@ export function rollFishingTreasure(groupId, playerId, now = Date.now()) {
     usable: !!treasure.item,
     rod: RODS[hero.rod] || null,
   };
+}
+
+/**
+ * Vara equipada do jogador, para mostrar no /peixe. Se ele não equipou
+ * nenhuma, devolve a "Vara Padrão" (a de mão mesmo). null = não joga RPG.
+ */
+export function equippedRod(groupId, playerId, now = Date.now()) {
+  const hero = loadHero(groupId, playerId, now);
+  if (!hero) return null;
+  const rod = RODS[hero.rod];
+  return rod
+    ? { id: rod.id, name: rod.name, emoji: rod.emoji, custom: true }
+    : { id: null, name: "Vara Padrão", emoji: "🎣", custom: false };
 }
 
 /** A figurinha da ficha pode sair agora? (e já marca o horário) */
