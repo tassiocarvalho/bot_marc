@@ -131,11 +131,16 @@ export const ITEMS = {
   energia: { id: "energia", name: "Poção de Energia", emoji: "🔋", price: 80, energyPct: 0.5, text: "+50% de energia na hora" },
   reviver: { id: "reviver", name: "Poção de Ressuscitar", emoji: "💗", price: 500, revive: 0.5, text: "ressuscita o pet morto com 50% do HP (cara!)" },
   elixir: { id: "elixir", name: "Elixir de Fúria", emoji: "🔥", price: 250, buff: "furia", ms: 30 * MINUTE, text: "+20% ATK por 30 min" },
+  berserk: { id: "berserk", name: "Tônico de Guerra", emoji: "🩸", price: 350, buff: "berserk", ms: 20 * MINUTE, text: "+50% ATK e +50% DEF por 20 min (ideal pra raid de chefe)" },
   pergaminho: { id: "pergaminho", name: "Pergaminho de Sabedoria", emoji: "📜", price: 400, buff: "sabedoria", ms: HOUR, text: "+50% XP por 1 h" },
+  pergaminhoepico: { id: "pergaminhoepico", name: "Pergaminho Épico", emoji: "📕", price: 900, buff: "sabedoriaepica", ms: HOUR, text: "+100% XP por 1 h (não soma com o comum: vale o maior)" },
 };
 
 export const FURY_ATK_MULT = 1.2;
 export const WISDOM_XP_MULT = 1.5;
+export const EPIC_WISDOM_XP_MULT = 2; // pergaminho épico: +100% XP (não soma com o comum: vale o maior)
+export const BERSERK_ATK_MULT = 1.5; // tônico de guerra: +50% ATK...
+export const BERSERK_DEF_MULT = 1.5; // ...e +50% DEF (feito pra raid de chefe)
 
 // ───────────────────────── ENTRADA NO RPG ─────────────────────────
 /** Para criar a ficha: ter pet adotado no /pet e pelo menos este gold. */
@@ -208,7 +213,9 @@ const ALIASES = {
   energia: "energia", pocaodeenergia: "energia", pocaoenergia: "energia", bateria: "energia", stamina: "energia",
   reviver: "reviver", ressuscitar: "reviver", revive: "reviver", ressuscitamento: "reviver", pocaoderessuscitar: "reviver", fenix: "reviver",
   elixir: "elixir", furia: "elixir", elixirdefuria: "elixir",
+  berserk: "berserk", tonico: "berserk", tonicodeguerra: "berserk", guerra: "berserk", raiva: "berserk", forcaraid: "berserk",
   pergaminho: "pergaminho", sabedoria: "pergaminho", pergaminhodesabedoria: "pergaminho",
+  pergaminhoepico: "pergaminhoepico", epico: "pergaminhoepico", pergaminhoepicodexp: "pergaminhoepico", sabedoriaepica: "pergaminhoepico", epic: "pergaminhoepico",
   bambu: "bambu", varadebambu: "bambu", varabambu: "bambu", vara: "bambu",
   carbono: "carbono", varadecarbono: "carbono", varacarbono: "carbono",
   mitica: "mitica", varamitica: "mitica",
@@ -708,6 +715,13 @@ function ensureDaily(hero, now) {
 
 const buffActive = (hero, buff, now) => (hero.buffs?.[buff] || 0) > now;
 
+/** Multiplicador de XP dos pergaminhos: vale o maior ativo (não soma). */
+function xpMult(hero, now) {
+  if (buffActive(hero, "sabedoriaepica", now)) return EPIC_WISDOM_XP_MULT;
+  if (buffActive(hero, "sabedoria", now)) return WISDOM_XP_MULT;
+  return 1;
+}
+
 /**
  * Bônus do pet do /pet: sempre o nível atual dele, Nv×2 ATK e Nv DEF.
  * Metade se ele tiver uma necessidade (fome, cansaço, sujo, triste).
@@ -739,10 +753,12 @@ export function statsOf(hero, now = Date.now()) {
   const armor = ARMORS[hero.armor] || null;
   const pet = petBonus(hero.grupo, hero.jogador, now);
   const fury = buffActive(hero, "furia", now);
+  const berserk = buffActive(hero, "berserk", now);
 
   const atkRaw = baseAtk(hero.level) + (weapon?.atk || 0) + pet.atk;
-  const atk = Math.round(atkRaw * (fury ? FURY_ATK_MULT : 1));
-  const def = baseDef(hero.level) + (armor?.def || 0) + pet.def;
+  const atk = Math.round(atkRaw * (fury ? FURY_ATK_MULT : 1) * (berserk ? BERSERK_ATK_MULT : 1));
+  const defRaw = baseDef(hero.level) + (armor?.def || 0) + pet.def;
+  const def = Math.round(defRaw * (berserk ? BERSERK_DEF_MULT : 1));
 
   return {
     atk,
@@ -759,7 +775,9 @@ export function statsOf(hero, now = Date.now()) {
     armor,
     pet,
     fury,
+    berserk,
     wisdom: buffActive(hero, "sabedoria", now),
+    wisdomEpic: buffActive(hero, "sabedoriaepica", now),
   };
 }
 
@@ -946,7 +964,7 @@ export function hunt(groupId, playerId, now = Date.now(), zoneText = "") {
   const goldRoll = Math.min(40, randInt(5, 12) + monster.level) * (isBoss ? BOSS_GOLD_MULT : 1);
   const gold = Math.min(pveGoldRoom(daily), Math.round(goldRoll * tiredMult));
   const xp = Math.round(
-    (15 + 4 * monster.level) * zone.xp * (isBoss ? BOSS_XP_MULT : 1) * tiredMult * (stats.wisdom ? WISDOM_XP_MULT : 1),
+    (15 + 4 * monster.level) * zone.xp * (isBoss ? BOSS_XP_MULT : 1) * tiredMult * xpMult(hero, now),
   );
 
   daily.pveGold += gold;
@@ -1015,7 +1033,7 @@ export function work(groupId, playerId, now = Date.now(), placeText = "") {
   const daily = ensureDaily(hero, now);
   const roll = Math.round((3 * hero.level + randInt(5, 15)) * place.gold);
   const gold = Math.min(pveGoldRoom(daily), roll);
-  const xp = Math.round(place.xp * (buffActive(hero, "sabedoria", now) ? WISDOM_XP_MULT : 1));
+  const xp = Math.round(place.xp * xpMult(hero, now));
 
   daily.pveGold += gold;
   const levelBefore = hero.level;
@@ -1042,6 +1060,201 @@ export function work(groupId, playerId, now = Date.now(), placeText = "") {
     level: hero.level,
     unlocked: unlockedBetween(levelBefore, hero.level),
   };
+}
+
+// ───────────────────────── RAID DE CHEFE (co-op até 2) ─────────────────────────
+// Cada área tem um "chefe de raid": o chefe normal da área, MUITO mais forte.
+// Sozinho dá pra tentar (bem difícil); o ideal é convidar 1 aliado (guilda de 2).
+// Recompensa de XP enorme. Convida-se marcando @fulano; o convidado entra com
+// "/r boss entrar" dentro de alguns minutos e os dois atacam juntos.
+export const RAID_MAX_HEROES = 2;
+export const RAID_INVITE_MS = 5 * MINUTE;
+export const RAID_ENERGY_COST = 20;
+export const RAID_MAX_ROUNDS = 14;
+export const RAID_BOSS_HP_MULT = 3; // além do chefe normal da área
+export const RAID_BOSS_POWER_MULT = 1.4; // ATK/DEF a mais
+export const RAID_XP_MULT = 5; // vs o chefe normal da caçada
+export const RAID_GOLD_MULT = 3;
+export const RAID_DEATH_ON_DEFEAT_CHANCE = 0.4; // derrota na raid mata mais que a caça comum
+
+const pendingRaids = new Map(); // groupId -> { zoneId, hostId, invitedId, createdAt, expiresAt }
+
+/** Limpa convites de raid pendentes (usado em testes). */
+export function clearPendingRaids() {
+  pendingRaids.clear();
+}
+
+/** Atributos do chefe de raid de uma área (bem mais forte que o chefe comum). */
+export function raidBossStats(zone) {
+  const boss = zone.boss;
+  const power = boss.power || 1;
+  const base = monsterStats(boss.level);
+  return {
+    atk: Math.round(base.atk * power * RAID_BOSS_POWER_MULT),
+    def: Math.round(base.def * power * RAID_BOSS_POWER_MULT),
+    hp: Math.round(base.hp * BOSS_HP_MULT * power * RAID_BOSS_HP_MULT),
+    critResist: 0.1,
+  };
+}
+
+function pickRaidZone(hero, zoneText) {
+  if (zoneText) {
+    const zone = findHuntZone(zoneText);
+    if (!zone) return { error: { outcome: "UNKNOWN_ZONE", text: zoneText } };
+    if (hero.level < zone.min) return { error: { outcome: "ZONE_LOCKED", zone, level: hero.level } };
+    return { zone };
+  }
+  const last = HUNT_ZONES.find((z) => z.id === hero.lastZone);
+  const zone = last && hero.level >= last.min ? last : bestUnlocked(HUNT_ZONES, hero.level);
+  return { zone };
+}
+
+/** O herói está pronto pra uma raid agora? (vivo, com HP e energia) */
+function raidReady(hero, now) {
+  if (hero.dead) return { outcome: "DEAD", reviveMs: reviveLeft(hero, now) };
+  const stats = statsOf(hero, now);
+  if (stats.hp < stats.maxHp * MIN_HP_TO_FIGHT) {
+    return { outcome: "TOO_WEAK", hp: stats.hp, maxHp: stats.maxHp, regenMs: msToFightHp(hero, now) };
+  }
+  if ((hero.energy ?? MAX_ENERGY) < RAID_ENERGY_COST) {
+    return {
+      outcome: "NO_ENERGY",
+      energy: Math.floor(hero.energy ?? 0),
+      maxEnergy: maxEnergyOf(hero),
+      regenMs: msToEnergy(hero, RAID_ENERGY_COST, now),
+    };
+  }
+  return null;
+}
+
+/**
+ * /r boss [área] [@fulano] — encara o chefe de raid da área.
+ * Com convidado: abre o convite (OPENED); o convidado aceita com /r boss entrar.
+ * Sem convidado: luta solo na hora (bem mais difícil).
+ */
+export function startRaid(groupId, hostId, now = Date.now(), zoneText = "", invitedId = null) {
+  const { hero, blocked } = getOrCreateHero(groupId, hostId, now);
+  if (!hero) return notEligible(blocked);
+  const picked = pickRaidZone(hero, zoneText);
+  if (picked.error) return picked.error;
+  const zone = picked.zone;
+
+  const notReady = raidReady(hero, now);
+  if (notReady) return notReady;
+
+  if (invitedId && invitedId !== hostId) {
+    pendingRaids.set(groupId, { zoneId: zone.id, hostId, invitedId, createdAt: now, expiresAt: now + RAID_INVITE_MS });
+    return { outcome: "OPENED", zone, boss: zone.boss, invitedId, expiresMs: RAID_INVITE_MS };
+  }
+
+  return resolveRaid(groupId, [hostId], zone, now);
+}
+
+/** /r boss entrar — o convidado aceita e a raid dispara com os 2 heróis juntos. */
+export function joinRaid(groupId, joinerId, now = Date.now()) {
+  const raid = pendingRaids.get(groupId);
+  if (!raid || raid.expiresAt <= now) {
+    pendingRaids.delete(groupId);
+    return { outcome: "NO_RAID" };
+  }
+  if (joinerId === raid.hostId) return { outcome: "CANT_JOIN_OWN" };
+  if (raid.invitedId && raid.invitedId !== joinerId) return { outcome: "NOT_INVITED", hostId: raid.hostId };
+
+  const { hero, blocked } = getOrCreateHero(groupId, joinerId, now);
+  if (!hero) return notEligible(blocked);
+  const notReady = raidReady(hero, now);
+  if (notReady) return notReady;
+
+  const zone = HUNT_ZONES.find((z) => z.id === raid.zoneId);
+  pendingRaids.delete(groupId);
+  return resolveRaid(groupId, [raid.hostId, joinerId], zone, now);
+}
+
+/** Resolve o combate da raid (1 ou 2 heróis) contra o chefe e aplica recompensas. */
+function resolveRaid(groupId, heroIds, zone, now) {
+  const boss = zone.boss;
+  const bossStats = raidBossStats(zone);
+  let bossHp = bossStats.hp;
+
+  const parts = heroIds.map((id) => {
+    const hero = loadHero(groupId, id, now);
+    const stats = statsOf(hero, now);
+    hero.energy = Math.max(0, (hero.energy ?? MAX_ENERGY) - RAID_ENERGY_COST);
+    hero.energyAt = now;
+    return { id, hero, stats, hp: stats.hp, crits: 0 };
+  });
+
+  let rounds = 0;
+  for (let r = 1; r <= RAID_MAX_ROUNDS; r += 1) {
+    rounds = r;
+    for (const p of parts) {
+      if (p.hp <= 0) continue;
+      const hit = strike(
+        { atk: p.stats.atk, def: p.stats.def, crit: p.stats.crit, magic: p.stats.magic, pierce: p.stats.pierce },
+        bossStats,
+      );
+      bossHp -= hit.damage;
+      if (hit.crit) p.crits += 1;
+      if (bossHp <= 0) break;
+    }
+    if (bossHp <= 0) break;
+    const alive = parts.filter((p) => p.hp > 0);
+    if (!alive.length) break;
+    // O chefe bate em quem está com mais HP (espalha o dano entre os dois).
+    const target = alive.reduce((a, b) => (b.hp > a.hp ? b : a));
+    const hit = strike(bossStats, { def: target.stats.def, critResist: target.stats.critResist });
+    target.hp -= hit.damage;
+  }
+
+  const win = bossHp <= 0;
+  const totalCrits = parts.reduce((sum, p) => sum + p.crits, 0);
+
+  const heroes = parts.map((p) => {
+    p.hero.hp = Math.max(0, p.hp);
+    p.hero.hpAt = now;
+    const out = { id: p.id, maxHp: p.stats.maxHp, energy: Math.floor(p.hero.energy), maxEnergy: maxEnergyOf(p.hero) };
+
+    if (win) {
+      const daily = ensureDaily(p.hero, now);
+      const baseXp = (15 + 4 * boss.level) * zone.xp * BOSS_XP_MULT;
+      const xp = Math.round(baseXp * RAID_XP_MULT * xpMult(p.hero, now));
+      const goldRoll = Math.min(40, randInt(5, 12) + boss.level) * BOSS_GOLD_MULT * RAID_GOLD_MULT;
+      const gold = Math.min(pveGoldRoom(daily), Math.round(goldRoll));
+      daily.pveGold += gold;
+      daily.hunts += 1;
+      p.hero.cacadas = (p.hero.cacadas || 0) + 1;
+      const levelBefore = p.hero.level;
+      const levelsUp = gainXp(p.hero, xp);
+      const chest = rollChestItem(); // baú garantido na raid
+      if (chest) p.hero.inventory[chest] = (p.hero.inventory[chest] || 0) + 1;
+      saveHero(p.hero);
+      const total = gold > 0 ? addGold(groupId, p.id, gold) : getGold(groupId, p.id);
+      Object.assign(out, {
+        hp: Math.floor(p.hero.hp),
+        gold,
+        xp,
+        total,
+        capped: pveGoldRoom(daily) === 0,
+        chest: chest ? ITEMS[chest] : null,
+        levelsUp,
+        level: p.hero.level,
+        unlocked: unlockedBetween(levelBefore, p.hero.level),
+        crits: p.crits,
+      });
+    } else {
+      // Derrota: quem caiu (0 HP) pode morrer — azar maior que na caça comum.
+      const died = p.hero.hp < 1 && random() < RAID_DEATH_ON_DEFEAT_CHANCE;
+      if (died) {
+        p.hero.dead = true;
+        p.hero.diedAt = now;
+      }
+      saveHero(p.hero);
+      Object.assign(out, { hp: Math.floor(p.hero.hp), died, reviveMs: died ? REVIVE_FREE_MS : 0 });
+    }
+    return out;
+  });
+
+  return { outcome: win ? "VICTORY" : "DEFEAT", solo: heroIds.length === 1, zone, boss, bossMaxHp: bossStats.hp, rounds, crits: totalCrits, heroes };
 }
 
 /** Quanto tempo até o HP voltar ao mínimo para lutar. */

@@ -356,12 +356,12 @@ export default {
           ? `\n🪙 ${goldEarned} gold`
           : "";
 
-    // Mostra a vara em uso (só onde o RPG está ligado). Sem vara comprada, a
-    // "Vara Padrão"; com vara equipada no /r, o nome dela.
+    // Mostra qual vara o pescador está usando (só onde o RPG está ligado). Sem
+    // vara comprada, a "Vara Padrão"; com vara equipada no /r, o nome dela.
     let rodLine = "";
     if (isGroup && isActiveRpgGroup(remoteJid)) {
       const rod = equippedRod(remoteJid, player);
-      if (rod) rodLine = `🎣 Vara: ${rod.emoji} *${rod.name}*\n`;
+      if (rod) rodLine = `🎣 Sua vara: ${rod.emoji} *${rod.name}*\n`;
     }
 
     await sendReply(

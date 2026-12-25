@@ -32,6 +32,7 @@ import {
   MIN_HP_TO_FIGHT,
   NOVICE_MAX_LEVEL,
   PVE_GOLD_CAP,
+  RAID_ENERGY_COST,
   REVIVE_FREE_HP,
   REVIVE_FREE_MS,
   REVIVE_POTION_HP,
@@ -55,9 +56,11 @@ import {
   getRanking,
   hasHero,
   hunt,
+  joinRaid,
   loadHero,
   rarityOdds,
   sell,
+  startRaid,
   statsOf,
   takeStickerSlot,
   useItem,
@@ -90,6 +93,7 @@ const SUBCOMMANDS = {
   cacar: "cacar", caçar: "cacar", caca: "cacar", caça: "cacar", c: "cacar", hunt: "cacar",
   trabalhar: "trabalhar", trabalho: "trabalhar", trampo: "trabalhar", t: "trabalhar", work: "trabalhar",
   atacar: "atacar", ataque: "atacar", duelo: "atacar", duelar: "atacar", pvp: "atacar", a: "atacar",
+  boss: "boss", raid: "boss", chefe: "boss", chefao: "boss", chefão: "boss", guilda: "boss",
   loja: "loja", l: "loja", shop: "loja",
   comprar: "comprar", compra: "comprar", buy: "comprar",
   usar: "usar", use: "usar", u: "usar", beber: "usar", tomar: "usar",
@@ -130,6 +134,7 @@ Seu pet do *${p}pet* luta do seu lado! 🐾
 💼 *${p}r trabalhar [lugar]* — renda garantida (gasta ⚡ energia)
 🗺️ *${p}r lugares* — mapa de áreas e trabalhos
 ⚔️ *${p}r atacar @fulano* — duelo PvP (10 min)
+🐉 *${p}r boss [área] @amigo* — raid do chefe (até 2, XP enorme)
 🏪 *${p}r loja* · 🛒 *${p}r comprar espada*
 🎒 *${p}r mochila* · 🧪 *${p}r usar pocao*
 🔁 *${p}r equipar adaga* — troca de equipamento
@@ -141,6 +146,7 @@ Seu pet do *${p}pet* luta do seu lado! 🐾
 📚 *Ajuda detalhada*
 • *${p}r ajuda lugares* — áreas de caça, chefes e trabalhos
 • *${p}r ajuda combate* — como as lutas funcionam
+• *${p}r ajuda raid* — raid do chefe em dupla (guilda)
 • *${p}r ajuda loja* — armas, armaduras e itens
 • *${p}r ajuda pet* — bônus do seu pet
 • *${p}r ajuda pesca* — varas, tesouros e raridades
@@ -193,9 +199,38 @@ function helpCombat(p) {
 • Vencedor leva *${Math.round(PVP_STEAL_RATE * 100)}% do gold* do perdedor (máx. ${fmt(PVP_STEAL_CAP)}) e +30 XP
 • Se você perder, quem *você atacou* leva o seu gold!
 
-✨ *Níveis*
-• XP para subir: 100 × nível^1,5 (Nv1→2: 100 · Nv5→6: 1.118)
+✨ *Níveis* — XP p/ subir = 100 × nível^1,5
+• Nv1→2: 100 · Nv2→3: 283 · Nv3→4: 520
+• Nv4→5: 800 · Nv5→6: 1.118 · Nv6→7: 1.470
+• Sobe mais rápido caçando em *áreas melhores* e usando 📜/📕 pergaminho de XP
 • Ao subir de nível o HP enche 💚`;
+}
+
+function helpRaid(p) {
+  return `🐉 *RAID DE CHEFE* (guilda de até 2)
+
+Cada área tem um *chefe de raid*: o chefe da área, MUITO mais forte. Dá *XP enorme*, mas é osso — o ideal é ir em *dupla*.
+
+🤝 *Como chamar um aliado*
+1️⃣ *${p}r boss <área> @amigo* — abre a raid e convida a pessoa
+2️⃣ O convidado manda *${p}r boss entrar* (em até 5 min)
+3️⃣ Os dois atacam o chefe *juntos*!
+
+🧍 *Solo também dá* (*${p}r boss <área>* sem marcar ninguém)
+• Mas o chefe é brabo: sozinho é quase suicídio
+• Pra aguentar: equipamento bom, nível alto e *buffs*
+
+💪 *Buffs que salvam a raid*
+• 🩸 *${p}r usar berserk* — +50% ATK e +50% DEF por 20 min
+• 🔥 *${p}r usar elixir* — +20% ATK
+• 📕 *${p}r usar pergaminhoepico* — +100% XP (dobra o ganho da raid!)
+
+⚔️ *A luta*
+• Gasta ⚡ ${RAID_ENERGY_COST} de energia · usa seu HP (pode morrer na derrota!)
+• Vitória: *${5}× o XP* do chefe normal, gold e *baú garantido* pra cada um 🎁
+• Derrota: ninguém leva nada e quem cair pode *morrer* — reviva com 💗
+
+📜 Chefes de cada área: *${p}r lugares*`;
 }
 
 function helpShop(p) {
@@ -389,8 +424,9 @@ function helpAdmin(p) {
 }
 
 const HELP_TOPICS = {
-  lugares: helpPlaces, lugar: helpPlaces, mapa: helpPlaces, areas: helpPlaces, áreas: helpPlaces, area: helpPlaces, área: helpPlaces, zonas: helpPlaces, chefe: helpPlaces, chefes: helpPlaces, boss: helpPlaces, trabalho: helpPlaces,
+  lugares: helpPlaces, lugar: helpPlaces, mapa: helpPlaces, areas: helpPlaces, áreas: helpPlaces, area: helpPlaces, área: helpPlaces, zonas: helpPlaces, chefe: helpPlaces, chefes: helpPlaces, trabalho: helpPlaces,
   combate: helpCombat, luta: helpCombat, cacar: helpCombat, caçar: helpCombat, atacar: helpCombat, duelo: helpCombat, hp: helpCombat, vida: helpCombat, nivel: helpCombat, nível: helpCombat,
+  raid: helpRaid, boss: helpRaid, guilda: helpRaid, chefao: helpRaid, chefão: helpRaid, raide: helpRaid,
   loja: helpShop, comprar: helpShop, itens: helpShop, armas: helpShop, armaduras: helpShop, usar: helpShop, equipar: helpShop, mochila: helpShop,
   pet: helpPet, mascote: helpPet, figurinha: helpPet, figurinhas: helpPet,
   limites: helpLimits, limite: helpLimits, regras: helpLimits, tempo: helpLimits, protecao: helpLimits, proteção: helpLimits, trabalhar: helpPlaces,
@@ -466,7 +502,9 @@ function fichaText(hero, playerId, now, p) {
 
   const buffs = [];
   if (stats.fury) buffs.push(`🔥 Fúria (${formatWait(hero.buffs.furia - now)})`);
-  if (stats.wisdom) buffs.push(`📜 Sabedoria (${formatWait(hero.buffs.sabedoria - now)})`);
+  if (stats.berserk) buffs.push(`🩸 Berserk (${formatWait(hero.buffs.berserk - now)})`);
+  if (stats.wisdomEpic) buffs.push(`📕 Sabedoria Épica (${formatWait(hero.buffs.sabedoriaepica - now)})`);
+  else if (stats.wisdom) buffs.push(`📜 Sabedoria (${formatWait(hero.buffs.sabedoria - now)})`);
   if ((hero.protectedUntil || 0) > now) buffs.push(`🛡️ Imune a duelos (${formatWait(hero.protectedUntil - now)})`);
   if (account.divineShielded) buffs.push("✨ Escudo divino");
   else if (account.shielded) buffs.push("🛡️ Escudo");
@@ -524,6 +562,48 @@ function backpackText(hero, playerId, p) {
 🧪 ${items.length ? items.join(" · ") : "nenhum item"}
 💎 ${treasures.length ? `${treasures.join(" · ")} (vale ${fmt(treasureValue)} 🪙)` : "nenhum tesouro"}
 💡 *${p}r usar pocao* · *${p}r equipar <nome>* · *${p}r vender tudo*`;
+}
+
+/** Texto do resultado de uma raid de chefe (1 ou 2 heróis). */
+function raidResultText(result, p) {
+  const boss = result.boss;
+  const head = `👑 ${boss.emoji} *${boss.name}* (Nv${boss.level}) — ${result.zone.emoji} _${result.zone.name}_`;
+
+  if (result.outcome === "VICTORY") {
+    const lines = [
+      `🐉 *CHEFE DE RAID DERROTADO!* 🎉`,
+      head,
+      `🏆 Caiu em ${result.rounds} rodada(s)${result.crits ? ` com ${result.crits} golpe(s) crítico(s) 💥` : ""}!`,
+    ];
+    for (const h of result.heroes) {
+      lines.push(`\n${at(h.id)}`);
+      lines.push(`🪙 +${fmt(h.gold)} gold · ✨ +${fmt(h.xp)} XP · ❤️ ${fmt(h.hp)}/${fmt(h.maxHp)} · ⚡ ${fmt(h.energy)}/${fmt(h.maxEnergy)}`);
+      if (h.chest) lines.push(`🎁 Baú: *${h.chest.emoji} ${h.chest.name}*!`);
+      if (h.capped) lines.push(`📅 Teto de ${fmt(PVE_GOLD_CAP)} gold do dia atingido (agora só XP).`);
+      const lvl = levelUpLine(h.levelsUp, h.level, h.unlocked, p);
+      if (lvl) lines.push(lvl.replace(/^\n/, ""));
+    }
+    return lines.join("\n");
+  }
+
+  // DERROTA
+  const lines = [`🐉 *A RAID FRACASSOU!*`, `${head} aguentou o tranco e venceu. 💀`];
+  for (const h of result.heroes) {
+    if (h.died) {
+      lines.push(`☠️ ${at(h.id)} *morreu* na batalha! Reviva com *${p}r usar reviver* 💗 ou espere *${formatWait(h.reviveMs)}*.`);
+    } else {
+      lines.push(`❤️ ${at(h.id)} ${fmt(h.hp)}/${fmt(h.maxHp)}`);
+    }
+  }
+  const zoneAlias = result.zone.aliases?.[0] || result.zone.name;
+  if (result.solo) {
+    lines.push(
+      `\n💡 Sozinho o chefe de raid é quase impossível! Pra vencer:\n• 🤝 Chame um aliado: *${p}r boss ${zoneAlias} @amigo* (até 2 heróis)\n• 🩸 Antes da luta: *${p}r usar berserk* (+ATK/+DEF) e 🔥 *${p}r usar elixir*\n• ⚔️ Melhore arma e armadura na *${p}r loja* e suba de nível caçando`,
+    );
+  } else {
+    lines.push(`\n💡 Tentem de novo com 🩸 *${p}r usar berserk*, 🔥 elixir e equipamento melhor na *${p}r loja*!`);
+  }
+  return lines.join("\n");
 }
 
 // ───────────────────────── COMANDO ─────────────────────────
@@ -615,7 +695,7 @@ ${goldLine}
 💡 O gold não é cobrado. Junte com *${p}diario*, *${p}peixe* e *${p}pet* · Mais em *${p}r ajuda entrar*`;
     };
 
-    const NEEDS_HERO = ["cacar", "trabalhar", "atacar", "comprar", "equipar", "usar", "mochila", "vender"];
+    const NEEDS_HERO = ["cacar", "trabalhar", "atacar", "boss", "comprar", "equipar", "usar", "mochila", "vender"];
     if (NEEDS_HERO.includes(sub) && !hasHero(remoteJid, playerId)) {
       const check = eligibility(remoteJid, playerId, now);
       if (!check.ok) return sendReply(requirementsText(check), [playerId]);
@@ -855,6 +935,73 @@ ${goldLine}
         );
       }
 
+      // ── raid de chefe (co-op até 2) ──
+      case "boss": {
+        const second = (words[1] || "").toLowerCase();
+
+        // /r boss entrar — aceitar um convite aberto pra você.
+        if (["entrar", "aceitar", "aceito", "bora", "vou", "join", "aceita", "topo"].includes(second)) {
+          const result = joinRaid(remoteJid, playerId, now);
+          switch (result.outcome) {
+            case "NO_RAID":
+              throw new WarningError(`🐉 Não há nenhuma raid de chefe aberta agora. Abra uma com *${p}r boss <área> @aliado*`);
+            case "CANT_JOIN_OWN":
+              throw new WarningError("🤨 Você abriu essa raid! Espere o aliado que você convidou aceitar.");
+            case "NOT_INVITED":
+              throw new WarningError(`✋ Essa raid foi aberta para outra pessoa. Peça pra ${at(result.hostId)} te convidar, ou abra a sua: *${p}r boss <área> @amigo*`);
+            case "NOT_ELIGIBLE":
+              return sendReply(requirementsText(result), [playerId]);
+            case "DEAD":
+              throw new WarningError(`💀 Seu pet está *morto* e não pode entrar na raid! Reviva com *${p}r usar reviver* 💗 ou espere *${formatWait(result.reviveMs)}*.`);
+            case "NO_ENERGY":
+              throw new WarningError(`😮‍💨 Sem energia pra raid (⚡ ${fmt(result.energy)}/${fmt(result.maxEnergy)}). Precisa de ${RAID_ENERGY_COST}. Descanse ou *${p}r usar energia*.`);
+            case "TOO_WEAK":
+              throw new WarningError(`🤕 Fraco demais pra raid (❤️ ${fmt(result.hp)}/${fmt(result.maxHp)}). Use *${p}r usar pocao* ou espere *${formatWait(result.regenMs)}*.`);
+            default:
+              for (const h of result.heroes) {
+                if (h.levelsUp || result.outcome === "VICTORY") await sendHeroSticker(h.id, result.outcome === "VICTORY" ? "vitoria" : "ataque");
+              }
+              return sendReply(raidResultText(result, p), result.heroes.map((h) => h.id));
+          }
+        }
+
+        // /r boss [área] [@fulano] — abrir convite ou lutar solo.
+        const mentionWord = words.slice(1).find((w) => w.startsWith("@"));
+        const target = await getTargetPlayerId(socket, webMessage, mentionWord);
+        const invitedId = target && target !== playerId ? target : null;
+        const zoneText = words.slice(1).filter((w) => !w.startsWith("@")).join(" ");
+
+        const result = startRaid(remoteJid, playerId, now, zoneText, invitedId);
+        switch (result.outcome) {
+          case "NOT_ELIGIBLE":
+            return sendReply(requirementsText(result), [playerId]);
+          case "DEAD":
+            throw new WarningError(`💀 Seu pet está *morto* e não pode encarar o chefe! Reviva com *${p}r usar reviver* 💗 ou espere *${formatWait(result.reviveMs)}*.`);
+          case "UNKNOWN_ZONE":
+            throw new WarningError(`🗺️ Não achei a área *${result.text}*. Veja o mapa em *${p}r lugares*`);
+          case "ZONE_LOCKED":
+            throw new WarningError(`🔒 *${result.zone.emoji} ${result.zone.name}* libera no *Nv${result.zone.min}* (você é Nv${result.level}).\nVeja onde já pode caçar: *${p}r lugares*`);
+          case "NO_ENERGY":
+            throw new WarningError(`😮‍💨 Sem energia pra raid (⚡ ${fmt(result.energy)}/${fmt(result.maxEnergy)}). Precisa de ${RAID_ENERGY_COST}. Descanse ou *${p}r usar energia*.`);
+          case "TOO_WEAK":
+            throw new WarningError(`🤕 Fraco demais pra raid (❤️ ${fmt(result.hp)}/${fmt(result.maxHp)}). Use *${p}r usar pocao* ou espere *${formatWait(result.regenMs)}*.`);
+          case "OPENED": {
+            const boss = result.boss;
+            return sendReply(
+              `🐉 *RAID DE CHEFE!* ${at(playerId)} vai encarar o chefe 👑 ${boss.emoji} *${boss.name}* (Nv${boss.level}) em *${result.zone.emoji} ${result.zone.name}*!\n🤝 Convidou ${at(result.invitedId)} — aceite com *${p}r boss entrar* em até *${formatWait(result.expiresMs)}*.\n⚠️ O chefe de raid é MUITO forte: só juntos (máx. 2) dá conta fácil.\n💪 Dica: antes da luta usem 🩸 *${p}r usar berserk* e 📕 *${p}r usar pergaminhoepico* (XP em dobro)!`,
+              [playerId, result.invitedId],
+            );
+          }
+          default: {
+            // Resultado solo (VICTORY/DEFEAT) na hora.
+            if (result.outcome === "VICTORY") {
+              for (const h of result.heroes) await sendHeroSticker(h.id, "vitoria");
+            }
+            return sendReply(raidResultText(result, p), result.heroes.map((h) => h.id));
+          }
+        }
+      }
+
       // ── loja ──
       case "loja": {
         const hero = loadHero(remoteJid, playerId, now);
@@ -915,7 +1062,7 @@ ${goldLine}
         const name = rest.join(" ");
         const result = useItem(remoteJid, playerId, name, qty, now);
         if (result.outcome === "TREASURE") throw new WarningError(`💎 ${result.item.emoji} *${result.item.name}* é tesouro: venda com *${p}r vender ${result.item.id}*`);
-        if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é um item usável. Itens: pocao, pocaomaior, energia, reviver, elixir, pergaminho`);
+        if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é um item usável. Itens: pocao, pocaomaior, energia, reviver, elixir, berserk, pergaminho, pergaminhoepico`);
         if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
         if (result.outcome === "NONE") throw new WarningError(`🎒 Você não tem ${result.item.emoji} *${result.item.name}*. Compre: *${p}r comprar ${result.item.id}*`);
         if (result.outcome === "NOT_DEAD") throw new WarningError(`💗 Seu pet está *vivo*! Guarde a *${result.item.name}* para uma emergência de verdade.`);

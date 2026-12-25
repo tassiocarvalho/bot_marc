@@ -7,13 +7,21 @@ import { addGold, buyShield, getGold, setGoldFile } from "../services/gold.js";
 import { getBanco, setBancoFile } from "../services/banco.js";
 import { adoptPet, loadPet, savePet, setPetsDir, wakeUp } from "../services/pet.js";
 import {
+  BERSERK_ATK_MULT,
+  BERSERK_DEF_MULT,
   BOSS_XP_MULT,
   COOLDOWNS,
   DEATH_ON_DEFEAT_CHANCE,
+  EPIC_WISDOM_XP_MULT,
+  RAID_INVITE_MS,
+  RAID_XP_MULT,
   REVIVE_FREE_HP,
   REVIVE_FREE_MS,
   REVIVE_POTION_HP,
+  clearPendingRaids,
   findHuntZone,
+  joinRaid,
+  startRaid,
   findWorkPlace,
   unlockedBetween,
   JOIN_MIN_GOLD,
@@ -78,6 +86,7 @@ beforeEach(() => {
   setPetsDir(path.join(tmp, "pets"));
   setRpgDir(path.join(tmp, "rpg"));
   setRandom(() => 0.5);
+  clearPendingRaids();
 });
 
 afterEach(() => {
@@ -483,6 +492,95 @@ describe("rpg: loja, mochila e pet", () => {
     hero(A, { level: 3 });
     hero(B, { level: 7 });
     assert.equal(getRanking(G, T)[0].hero.jogador, B);
+  });
+});
+
+describe("rpg: buffs novos (berserk e pergaminho épico)", () => {
+  it("berserk aumenta ATK e DEF", () => {
+    ready(A);
+    const base = statsOf(hero(A), T);
+    hero(A, { buffs: { berserk: T + 10 * MIN } });
+    const buffed = statsOf(loadHero(G, A, T), T);
+    assert.equal(buffed.atk, Math.round(base.atk * BERSERK_ATK_MULT));
+    assert.equal(buffed.def, Math.round(base.def * BERSERK_DEF_MULT));
+    assert.equal(buffed.berserk, true);
+  });
+
+  it("pergaminho épico dobra o XP; vale o maior (não soma com o comum)", () => {
+    ready(A);
+    hero(A, { buffs: { sabedoriaepica: T + HOUR } });
+    const epic = work(G, A, T); // mina: 10 XP base
+    assert.equal(epic.xp, Math.round(10 * EPIC_WISDOM_XP_MULT)); // 20
+    // comum + épico ativos ao mesmo tempo: vale o épico (2×), não 2,5× nem 3×
+    hero(A, { buffs: { sabedoria: T + HOUR, sabedoriaepica: T + HOUR }, energy: 100, energyAt: T });
+    const both = work(G, A, T + 30 * MIN);
+    assert.equal(both.xp, Math.round(10 * EPIC_WISDOM_XP_MULT));
+  });
+});
+
+describe("rpg: raid de chefe (co-op)", () => {
+  const strong = { level: 12, novato: false, weapon: "lamina", armor: "dragao" };
+
+  it("convite: abre, só o convidado entra, e some depois de usado/expirado", () => {
+    ready(A);
+    ready(B);
+    ready(C);
+    hero(A, strong);
+    hero(B, strong);
+    hero(C, strong);
+
+    const opened = startRaid(G, A, T, "floresta", B);
+    assert.equal(opened.outcome, "OPENED");
+    assert.equal(opened.invitedId, B);
+
+    // quem não foi convidado não entra
+    assert.equal(joinRaid(G, C, T).outcome, "NOT_INVITED");
+    // o próprio host não "entra" no próprio convite
+    assert.equal(joinRaid(G, A, T).outcome, "CANT_JOIN_OWN");
+
+    // o convidado entra e a raid dispara com os 2
+    const fired = joinRaid(G, B, T);
+    assert.ok(["VICTORY", "DEFEAT"].includes(fired.outcome));
+    assert.equal(fired.heroes.length, 2);
+    assert.equal(fired.solo, false);
+
+    // o convite some depois de usado
+    assert.equal(joinRaid(G, B, T).outcome, "NO_RAID");
+  });
+
+  it("convite expira em 5 min", () => {
+    ready(A);
+    ready(B);
+    hero(A, strong);
+    hero(B, strong);
+    startRaid(G, A, T, "floresta", B);
+    assert.equal(joinRaid(G, B, T + RAID_INVITE_MS + 1).outcome, "NO_RAID");
+  });
+
+  it("dupla forte vence o chefe de raid e cada um leva XP enorme", () => {
+    ready(A);
+    ready(B);
+    hero(A, strong);
+    hero(B, strong);
+    startRaid(G, A, T, "floresta", B);
+    const win = joinRaid(G, B, T);
+    assert.equal(win.outcome, "VICTORY");
+    // XP = XP do chefe normal × RAID_XP_MULT (floresta: boss Nv4, zone.xp 1)
+    const expected = Math.round((15 + 4 * 4) * 1 * BOSS_XP_MULT * RAID_XP_MULT);
+    for (const h of win.heroes) {
+      assert.equal(h.xp, expected);
+      assert.ok(h.chest); // baú garantido
+      assert.ok(h.energy < h.maxEnergy); // gastou energia
+    }
+  });
+
+  it("solo fraco perde (e aprende que precisa de aliado)", () => {
+    ready(A);
+    hero(A, { level: 1, energy: 100, energyAt: T });
+    const solo = startRaid(G, A, T, "floresta");
+    assert.equal(solo.solo, true);
+    assert.equal(solo.outcome, "DEFEAT");
+    assert.equal(solo.heroes.length, 1);
   });
 });
 
