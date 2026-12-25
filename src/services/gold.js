@@ -500,8 +500,8 @@ export function getInvestment(groupId, player, now = Date.now()) {
 
   return {
     principal: inv.principal || 0,
-    locked: (inv.lockedUntil || 0) > now,
-    unlockAt: inv.lockedUntil || 0,
+    locked: INVEST_LOCK > 0 && (inv.lockedUntil || 0) > now,
+    unlockAt: INVEST_LOCK > 0 ? inv.lockedUntil || 0 : 0,
     nextInterestAt: inv.principal > 0 ? inv.lastAccrual + DAY : 0,
     dailyYield: Math.floor(
       Math.min(inv.principal || 0, INVEST_YIELD_CAP) * INVEST_DAILY_RATE,
@@ -578,7 +578,10 @@ export function withdrawInvestment(groupId, player, amount, now = Date.now()) {
     return { outcome: "EMPTY" };
   }
 
-  if ((inv.lockedUntil || 0) > now) {
+  // Com a trava desligada (INVEST_LOCK<=0), ignora qualquer lockedUntil que
+  // tenha ficado gravado de antes — senão o saque continuaria preso pelo
+  // relógio antigo.
+  if (INVEST_LOCK > 0 && (inv.lockedUntil || 0) > now) {
     writeAll(all);
     return { outcome: "LOCKED", waitMs: inv.lockedUntil - now };
   }
