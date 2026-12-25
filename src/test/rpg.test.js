@@ -216,7 +216,7 @@ describe("rpg: morte e ressurreição", () => {
     ready(A);
     const max = statsOf(hero(A), T).maxHp;
     hero(A, { dead: true, diedAt: T, inventory: { reviver: 1 } });
-    const used = useItem(G, A, "reviver", T);
+    const used = useItem(G, A, "reviver", 1, T);
     assert.equal(used.outcome, "USED");
     assert.equal(used.hp, Math.round(max * REVIVE_POTION_HP));
     assert.equal(loadHero(G, A, T).dead, false);
@@ -225,9 +225,9 @@ describe("rpg: morte e ressurreição", () => {
   it("ressuscitar não funciona em pet vivo; poção comum não funciona em morto", () => {
     ready(A);
     hero(A, { inventory: { reviver: 1, pocao: 1 } });
-    assert.equal(useItem(G, A, "reviver", T).outcome, "NOT_DEAD");
+    assert.equal(useItem(G, A, "reviver", 1, T).outcome, "NOT_DEAD");
     hero(A, { dead: true, diedAt: T, inventory: { reviver: 1, pocao: 1 } });
-    assert.equal(useItem(G, A, "pocao", T).outcome, "DEAD_USE");
+    assert.equal(useItem(G, A, "pocao", 1, T).outcome, "DEAD_USE");
   });
 
   it("o pet morto ressuscita sozinho depois do prazo", () => {
@@ -334,9 +334,9 @@ describe("rpg: loja, mochila e pet", () => {
     ready(A);
     hero(A);
     buy(G, A, "energia", 2, T);
-    assert.equal(useItem(G, A, "energia", T).outcome, "FULL_ENERGY");
+    assert.equal(useItem(G, A, "energia", 1, T).outcome, "FULL_ENERGY");
     hero(A, { energy: 10, energyAt: T });
-    const used = useItem(G, A, "energia", T);
+    const used = useItem(G, A, "energia", 1, T);
     assert.equal(used.outcome, "USED");
     assert.equal(used.energy, 60); // 10 + 50% de 100
   });
@@ -345,13 +345,37 @@ describe("rpg: loja, mochila e pet", () => {
     ready(A);
     hero(A);
     buy(G, A, "pocao", 2, T);
-    assert.equal(useItem(G, A, "pocao", T).outcome, "FULL_HP");
+    assert.equal(useItem(G, A, "pocao", 1, T).outcome, "FULL_HP");
     hero(A, { hp: 10, hpAt: T });
-    const used = useItem(G, A, "Poção de Cura", T);
+    const used = useItem(G, A, "Poção de Cura", 1, T);
     assert.equal(used.outcome, "USED");
     // cura 50% do HP máximo (nível 1 = 115): 10 + round(57,5) = 68
     assert.equal(used.hp, 68);
     assert.equal(used.left, 1);
+  });
+
+  it("usar em quantidade: cura para de usar quando enche e guarda o resto", () => {
+    ready(A);
+    hero(A);
+    buy(G, A, "pocao", 3, T); // cada uma cura 50% (58 de 115)
+    hero(A, { hp: 10, hpAt: T }); // 2 poções enchem; a 3ª seria desperdício
+    const used = useItem(G, A, "cura", 3, T);
+    assert.equal(used.outcome, "USED");
+    assert.equal(used.used, 2); // só 2 foram suficientes
+    assert.equal(used.enough, true); // parou cedo
+    assert.equal(used.hp, used.maxHp); // HP cheio
+    assert.equal(used.left, 1); // 1 ficou guardada
+  });
+
+  it("usar em quantidade: buff empilha o tempo e usa tudo que foi pedido", () => {
+    ready(A);
+    hero(A);
+    buy(G, A, "elixir", 3, T);
+    const used = useItem(G, A, "elixir", 2, T);
+    assert.equal(used.used, 2);
+    assert.equal(used.enough, false); // buff não desperdiça: usa os 2
+    assert.equal(used.left, 1);
+    assert.equal(used.buffUntil, T + 2 * 30 * MIN); // 2× 30 min empilhados
   });
 
   it("elixir aumenta o ATK por 30 min", () => {
@@ -359,7 +383,7 @@ describe("rpg: loja, mochila e pet", () => {
     hero(A);
     const atk = statsOf(loadHero(G, A, T), T).atk;
     buy(G, A, "elixir", 1, T);
-    useItem(G, A, "elixir", T);
+    useItem(G, A, "elixir", 1, T);
     assert.ok(statsOf(loadHero(G, A, T), T).atk > atk);
     assert.equal(statsOf(loadHero(G, A, T + 31 * MIN), T + 31 * MIN).atk, atk);
   });

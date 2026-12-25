@@ -232,7 +232,7 @@ ${rods}
 • *${p}r comprar espada* — compra e já equipa
 • *${p}r comprar pocao 3* — itens em quantidade (até 20)
 • *${p}r equipar adaga* — volta para um equipamento que você já tem
-• *${p}r usar elixir* — ativa o item
+• *${p}r usar cura 3* — usa em quantidade; cura e energia param quando enchem e *guardam o resto*
 • *${p}r vender perola* · *${p}r vender tudo* — vende tesouros da pesca
 💡 Equipamento não se perde e não precisa recomprar.
 🛡️ Proteção contra ataque é o *${p}escudo* de sempre: ele também bloqueia duelos.`;
@@ -908,9 +908,12 @@ ${goldLine}
       }
 
       case "usar": {
-        const name = words.slice(1).join(" ");
-        if (!name) throw new WarningError(`🧪 Ex.: *${p}r usar pocao* · Veja seus itens em *${p}r mochila*`);
-        const result = useItem(remoteJid, playerId, name, now);
+        const rest = words.slice(1);
+        if (!rest.length) throw new WarningError(`🧪 Ex.: *${p}r usar pocao* · *${p}r usar cura 3* · Veja seus itens em *${p}r mochila*`);
+        let qty = 1;
+        if (rest.length > 1 && /^\d+$/.test(rest[rest.length - 1])) qty = Number(rest.pop());
+        const name = rest.join(" ");
+        const result = useItem(remoteJid, playerId, name, qty, now);
         if (result.outcome === "TREASURE") throw new WarningError(`💎 ${result.item.emoji} *${result.item.name}* é tesouro: venda com *${p}r vender ${result.item.id}*`);
         if (result.outcome === "UNKNOWN") throw new WarningError(`🤔 *${name}* não é um item usável. Itens: pocao, pocaomaior, energia, reviver, elixir, pergaminho`);
         if (result.outcome === "NOT_ELIGIBLE") return sendReply(requirementsText(result), [playerId]);
@@ -926,7 +929,11 @@ ${goldLine}
             : result.item.energyPct
               ? `⚡ Energia: ${fmt(result.energy)}/${fmt(result.maxEnergy)}`
               : `⏳ Ativo por ${formatWait(result.buffUntil - now)}`;
-        return sendReply(`${result.item.emoji} ${at(playerId)} usou *${result.item.name}*! ${effect}\n🎒 Restam: ${result.left}`, [playerId]);
+        const times = result.used > 1 ? ` ×${result.used}` : "";
+        const enough = result.enough
+          ? `\n✅ Só precisou de *${result.used}* — guardei o resto pra não desperdiçar.`
+          : "";
+        return sendReply(`${result.item.emoji} ${at(playerId)} usou *${result.item.name}*${times}! ${effect}${enough}\n🎒 Restam: ${result.left}`, [playerId]);
       }
 
       case "vender": {

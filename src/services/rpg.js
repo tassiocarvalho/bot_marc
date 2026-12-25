@@ -1239,8 +1239,13 @@ export function equip(groupId, playerId, text, now = Date.now()) {
   return { outcome: "EQUIPPED", item: found.item, kind: found.kind };
 }
 
-/** /r usar <item> — poção cura, elixir e pergaminho dão bônus temporário. */
-export function useItem(groupId, playerId, text, now = Date.now()) {
+/**
+ * /r usar <item> [qtd] — poção cura/energia, ressuscitar, elixir e pergaminho.
+ * Com quantidade, cura e energia param cedo: usam só o necessário pra encher e
+ * guardam o resto (nunca desperdiça). Buffs empilham o tempo (usam tudo que foi
+ * pedido). Ressuscitar basta uma. `quantity` é limitado ao que há na mochila (e a 20).
+ */
+export function useItem(groupId, playerId, text, quantity = 1, now = Date.now()) {
   const found = findCatalogItem(text);
   if (found?.kind === "tesouro") return { outcome: "TREASURE", item: found.item };
   if (!found || found.kind !== "item") return { outcome: "UNKNOWN" };
@@ -1248,7 +1253,8 @@ export function useItem(groupId, playerId, text, now = Date.now()) {
   const { hero, blocked } = getOrCreateHero(groupId, playerId, now);
   if (!hero) return notEligible(blocked);
   const { item } = found;
-  if (!hero.inventory[item.id]) return { outcome: "NONE", item };
+  const have = hero.inventory[item.id] || 0;
+  if (!have) return { outcome: "NONE", item };
 
   // Ressuscitar só funciona em pet morto; poção normal não funciona em morto.
   if (item.revive && !hero.dead) return { outcome: "NOT_DEAD", item };
@@ -1260,32 +1266,54 @@ export function useItem(groupId, playerId, text, now = Date.now()) {
   if (heals && hero.hp >= max) return { outcome: "FULL_HP", item };
   if (item.energyPct && (hero.energy ?? maxEn) >= maxEn) return { outcome: "FULL_ENERGY", item };
 
-  hero.inventory[item.id] -= 1;
-  if (hero.inventory[item.id] <= 0) delete hero.inventory[item.id];
+  const requested = Math.max(1, Math.min(20, Math.floor(Number(quantity) || 1)));
+  const want = Math.min(requested, have); // não dá pra usar mais do que se tem
 
+  let used = 0;
   if (item.revive) {
+    // Uma basta: o pet volta vivo e o resto fica guardado.
     hero.dead = false;
     hero.diedAt = 0;
     hero.hp = Math.round(max * item.revive);
     hero.hpAt = now;
-  } else if (item.healPct) {
-    hero.hp = Math.min(max, hero.hp + Math.round(max * item.healPct));
-    hero.hpAt = now;
-  } else if (item.heal) {
-    hero.hp = Math.min(max, hero.hp + item.heal);
+    used = 1;
+  } else if (heals) {
+    // Cura: usa só até encher o HP; o excedente fica na mochila.
+    const gain = item.healPct ? Math.round(max * item.healPct) : item.heal;
+    while (used < want && hero.hp < max) {
+      hero.hp = Math.min(max, hero.hp + gain);
+      used += 1;
+    }
     hero.hpAt = now;
   } else if (item.energyPct) {
-    hero.energy = Math.min(maxEn, (hero.energy ?? maxEn) + Math.round(maxEn * item.energyPct));
+    // Energia: usa só até encher; o excedente fica guardado.
+    const gain = Math.round(maxEn * item.energyPct);
+    let energy = hero.energy ?? maxEn;
+    while (used < want && energy < maxEn) {
+      energy = Math.min(maxEn, energy + gain);
+      used += 1;
+    }
+    hero.energy = energy;
     hero.energyAt = now;
   } else if (item.buff) {
-    const from = Math.max(now, hero.buffs[item.buff] || 0);
-    hero.buffs[item.buff] = from + item.ms;
+    // Buffs empilham o tempo: não há desperdício, usa tudo que foi pedido.
+    for (let i = 0; i < want; i += 1) {
+      const from = Math.max(now, hero.buffs[item.buff] || 0);
+      hero.buffs[item.buff] = from + item.ms;
+      used += 1;
+    }
   }
+
+  hero.inventory[item.id] = have - used;
+  if (hero.inventory[item.id] <= 0) delete hero.inventory[item.id];
   saveHero(hero);
 
   return {
     outcome: "USED",
     item,
+    used,
+    requested,
+    enough: used < want, // parou cedo porque já encheu antes de usar tudo
     hp: Math.floor(hero.hp),
     maxHp: max,
     energy: Math.floor(hero.energy ?? maxEn),
