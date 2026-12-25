@@ -53,13 +53,13 @@ export const DIVINE_SHIELD_HOURS = 6;
 // Investimento (/investir, /sacar): gold trancado no "banco". Sai do saldo
 // líquido, então some do ranking e ninguém consegue roubar. Rende juros
 // compostos por dia (só sobre os primeiros INVEST_YIELD_CAP, pra não virar bola
-// de neve dos ricos). Qualquer transação (depósito OU saque) tranca o saque por
-// INVEST_LOCK — não dá pra enfiar gold no banco só pra fugir de um roubo e sacar
-// logo depois.
+// de neve dos ricos). INVEST_LOCK = 0: saque liberado na hora (a trava de 24h
+// foi desligada a pedido). Zerado, getInvestment nunca marca locked e
+// withdrawInvestment nunca devolve LOCKED.
 export const INVEST_DAILY_RATE = 0.02; // 2% ao dia, compondo
 export const INVEST_MIN = 50; // depósito mínimo (abaixo disso o juro arredonda pra 0)
 export const INVEST_YIELD_CAP = 10000; // rende só sobre os primeiros 10k investidos
-export const INVEST_LOCK = 24 * HOUR; // trava de saque após qualquer transação
+export const INVEST_LOCK = 0; // trava de saque desligada (saca na hora)
 
 // Daytrade (/trade): jogo estilo "crash". A pessoa aposta e escolhe a meta de
 // multiplicação (o take-profit). O mercado sobe até um ponto aleatório e

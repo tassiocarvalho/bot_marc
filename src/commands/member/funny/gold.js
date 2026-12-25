@@ -41,7 +41,7 @@ Acumule gold e vire o mais rico do grupo!
 🏆 *${prefix}rankgold* — top 10 mais ricos
 
 🏦 *${prefix}investir 500* — guarda gold no banco (rende por dia, a salvo de roubo)
-💸 *${prefix}sacar tudo* — resgata o que está no banco (1 dia após mexer)
+💸 *${prefix}sacar tudo* — resgata o que está no banco (na hora)
 🏹 *${prefix}lanca* — compra/usa lança pra estourar escudo alheio
 🦹 *${prefix}maisroubo* — compra +1 roubo
 🚪 *${prefix}gold entrar* / *${prefix}gold sair* — entra ou sai da economia

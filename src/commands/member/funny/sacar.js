@@ -62,7 +62,6 @@ export default {
     return sendReply(
       `🏦 *SAQUE!* 💸
 @${onlyNumbers(player)} resgatou *${fmt(result.withdrawn)} gold* do banco.
-🔒 Mexeu no banco: novo saque só daqui a *1 dia*.
 
 🏦 Ainda no banco: *${fmt(result.principal)} gold* · 💰 Livre: *${fmt(result.liquid)} gold*`,
       [player],

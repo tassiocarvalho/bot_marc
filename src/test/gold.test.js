@@ -535,19 +535,21 @@ describe("gold: investimento", () => {
     assert.equal(investGold(G, A, 5000, T).outcome, "NO_GOLD");
   });
 
-  it("não saca antes de 1 dia, saca depois e re-tranca", () => {
+  it("saca na hora (trava de 24h desligada) e não re-tranca", () => {
     addGold(G, A, 1000);
     investGold(G, A, 500, T);
 
-    assert.equal(withdrawInvestment(G, A, 100, T + 1000).outcome, "LOCKED");
-
-    const ok = withdrawInvestment(G, A, 100, T + DAY + 1000);
+    // sem trava: dá pra sacar logo depois de investir
+    const ok = withdrawInvestment(G, A, 100, T + 1000);
     assert.equal(ok.outcome, "OK");
     assert.equal(ok.withdrawn, 100);
     assert.equal(getGold(G, A), 600); // 500 líquido + 100 sacado
 
-    // sacar re-tranca: outro saque logo em seguida está trancado
-    assert.equal(withdrawInvestment(G, A, 50, T + DAY + 2000).outcome, "LOCKED");
+    // não re-tranca: outro saque em seguida também passa
+    const ok2 = withdrawInvestment(G, A, 50, T + 2000);
+    assert.equal(ok2.outcome, "OK");
+    assert.equal(ok2.withdrawn, 50);
+    assert.equal(getGold(G, A), 650);
   });
 
   it("rende juros compostos por dia (com teto de rendimento)", () => {

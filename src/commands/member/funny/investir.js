@@ -49,7 +49,7 @@ export default {
         throw new WarningError(
           `🏦 Seu banco está vazio.
 Invista com *${prefix}investir <quantia>* (mín. ${fmt(INVEST_MIN)} gold) e renda *${pct(INVEST_DAILY_RATE)} ao dia*! 📈
-O gold investido some do ranking e ninguém te rouba — mas só dá pra sacar 1 dia depois de mexer.`,
+O gold investido some do ranking e ninguém te rouba — e dá pra sacar a qualquer hora.`,
         );
       }
 
@@ -94,7 +94,7 @@ ${lockLine}
       `🏦 *INVESTIMENTO FEITO!* 📈
 @${onlyNumbers(player)} aplicou *${fmt(result.invested)} gold* no banco.
 Rende *${pct(INVEST_DAILY_RATE)} ao dia* (sobre os primeiros ${fmt(INVEST_YIELD_CAP)}), some do ranking e fica a salvo de roubo. 🛡️
-🔒 Só dá pra sacar daqui a *1 dia*.
+🔓 Pode sacar a qualquer hora.
 
 🏦 No banco: *${fmt(result.principal)} gold* · 💰 Livre: *${fmt(result.liquid)} gold*`,
       [player],
