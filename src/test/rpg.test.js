@@ -582,6 +582,44 @@ describe("rpg: raid de chefe (co-op)", () => {
     assert.equal(solo.outcome, "DEFEAT");
     assert.equal(solo.heroes.length, 1);
   });
+
+  it("limite de 5 raids próprias por dia; ser convidado não conta", () => {
+    ready(A);
+    ready(B);
+    hero(B, strong);
+
+    // 5 raids próprias (solo) — cada batalha conta, ganhando ou perdendo
+    for (let i = 1; i <= 5; i++) {
+      hero(A, { ...strong, energy: 100, energyAt: T, hp: 9999, hpAt: T });
+      const r = startRaid(G, A, T, "floresta");
+      assert.ok(["VICTORY", "DEFEAT"].includes(r.outcome));
+      assert.equal(r.raidsUsed, i);
+    }
+
+    // a 6ª é bloqueada: nem solo, nem abrindo convite
+    hero(A, { ...strong, energy: 100, energyAt: T, hp: 9999, hpAt: T });
+    assert.equal(startRaid(G, A, T, "floresta").outcome, "RAID_LIMIT");
+    assert.equal(startRaid(G, A, T, "floresta", B).outcome, "RAID_LIMIT");
+
+    // mas A ainda pode ser CONVIDADO por B — não gasta o limite de A
+    hero(B, { ...strong, energy: 100, energyAt: T, hp: 9999, hpAt: T });
+    assert.equal(startRaid(G, B, T, "floresta", A).outcome, "OPENED");
+    hero(A, { ...strong, energy: 100, energyAt: T, hp: 9999, hpAt: T });
+    const joined = joinRaid(G, A, T);
+    assert.ok(["VICTORY", "DEFEAT"].includes(joined.outcome));
+    assert.equal(loadHero(G, A, T).daily.raids, 5); // A continua em 5
+    assert.equal(loadHero(G, B, T).daily.raids, 1); // só o anfitrião B gastou 1
+  });
+
+  it("convite que expira não conta no limite", () => {
+    ready(A);
+    ready(B);
+    hero(A, strong);
+    hero(B, strong);
+    startRaid(G, A, T, "floresta", B); // só abriu o convite
+    joinRaid(G, B, T + RAID_INVITE_MS + 1); // expirou, ninguém lutou
+    assert.equal(loadHero(G, A, T).daily?.raids || 0, 0); // nada foi gasto
+  });
 });
 
 describe("rpg: pesca de tesouros", () => {

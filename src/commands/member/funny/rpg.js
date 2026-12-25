@@ -33,6 +33,7 @@ import {
   NOVICE_MAX_LEVEL,
   PVE_GOLD_CAP,
   RAID_ENERGY_COST,
+  RAID_SELF_PER_DAY,
   REVIVE_FREE_HP,
   REVIVE_FREE_MS,
   REVIVE_POTION_HP,
@@ -229,6 +230,11 @@ Cada área tem um *chefe de raid*: o chefe da área, MUITO mais forte. Dá *XP e
 • Gasta ⚡ ${RAID_ENERGY_COST} de energia · usa seu HP (pode morrer na derrota!)
 • Vitória: *${5}× o XP* do chefe normal, gold e *baú garantido* pra cada um 🎁
 • Derrota: ninguém leva nada e quem cair pode *morrer* — reviva com 💗
+
+🛑 *Limite:* ${RAID_SELF_PER_DAY} raids *próprias* por dia (sozinho ou abrindo convite).
+• Só conta quando a *batalha acontece* (vitória, derrota ou morte) — convite que expira não conta.
+• *Ser convidado por alguém não gasta* o seu limite: dá pra ajudar os parças à vontade.
+• Reseta à meia-noite de Brasília 🌙
 
 📜 Chefes de cada área: *${p}r lugares*`;
 }
@@ -564,6 +570,16 @@ function backpackText(hero, playerId, p) {
 💡 *${p}r usar pocao* · *${p}r equipar <nome>* · *${p}r vender tudo*`;
 }
 
+/** Rodapé com as raids próprias usadas hoje (só o anfitrião/solo gasta). */
+function raidTally(result) {
+  if (typeof result.raidsUsed !== "number") return "";
+  const host = result.solo ? "Você" : `O anfitrião (${at(result.heroes[0].id)})`;
+  if (result.raidsUsed >= result.raidsMax) {
+    return `\n\n🛑 ${host} atingiu o limite de *${result.raidsMax} raids* de hoje. Só entrando em raids *por convite* agora (reseta à meia-noite 🌙).`;
+  }
+  return `\n\n🐉 Raids próprias de hoje: *${result.raidsUsed}/${result.raidsMax}* (ser convidado não conta).`;
+}
+
 /** Texto do resultado de uma raid de chefe (1 ou 2 heróis). */
 function raidResultText(result, p) {
   const boss = result.boss;
@@ -583,7 +599,7 @@ function raidResultText(result, p) {
       const lvl = levelUpLine(h.levelsUp, h.level, h.unlocked, p);
       if (lvl) lines.push(lvl.replace(/^\n/, ""));
     }
-    return lines.join("\n");
+    return lines.join("\n") + raidTally(result);
   }
 
   // DERROTA
@@ -603,7 +619,7 @@ function raidResultText(result, p) {
   } else {
     lines.push(`\n💡 Tentem de novo com 🩸 *${p}r usar berserk*, 🔥 elixir e equipamento melhor na *${p}r loja*!`);
   }
-  return lines.join("\n");
+  return lines.join("\n") + raidTally(result);
 }
 
 // ───────────────────────── COMANDO ─────────────────────────
@@ -949,6 +965,8 @@ ${goldLine}
               throw new WarningError("🤨 Você abriu essa raid! Espere o aliado que você convidou aceitar.");
             case "NOT_INVITED":
               throw new WarningError(`✋ Essa raid foi aberta para outra pessoa. Peça pra ${at(result.hostId)} te convidar, ou abra a sua: *${p}r boss <área> @amigo*`);
+            case "HOST_DONE":
+              throw new WarningError(`⌛ Essa raid caiu: ${at(result.hostId)} já atingiu o limite de ${RAID_SELF_PER_DAY} raids próprias de hoje. Abra a sua: *${p}r boss <área> @amigo*`);
             case "NOT_ELIGIBLE":
               return sendReply(requirementsText(result), [playerId]);
             case "DEAD":
@@ -975,6 +993,8 @@ ${goldLine}
         switch (result.outcome) {
           case "NOT_ELIGIBLE":
             return sendReply(requirementsText(result), [playerId]);
+          case "RAID_LIMIT":
+            throw new WarningError(`🛑 Você já fez suas *${result.max} raids* de hoje (sozinho ou abrindo convite)! Só dá pra entrar em raids pra onde *te convidarem* agora. Reseta à meia-noite. 🌙`);
           case "DEAD":
             throw new WarningError(`💀 Seu pet está *morto* e não pode encarar o chefe! Reviva com *${p}r usar reviver* 💗 ou espere *${formatWait(result.reviveMs)}*.`);
           case "UNKNOWN_ZONE":

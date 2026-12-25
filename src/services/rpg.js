@@ -1076,6 +1076,7 @@ export const RAID_BOSS_POWER_MULT = 1.4; // ATK/DEF a mais
 export const RAID_XP_MULT = 5; // vs o chefe normal da caçada
 export const RAID_GOLD_MULT = 3;
 export const RAID_DEATH_ON_DEFEAT_CHANCE = 0.4; // derrota na raid mata mais que a caça comum
+export const RAID_SELF_PER_DAY = 5; // raids PRÓPRIAS por dia (solo + como anfitrião). Ser convidado não conta.
 
 const pendingRaids = new Map(); // groupId -> { zoneId, hostId, invitedId, createdAt, expiresAt }
 
@@ -1107,6 +1108,12 @@ function pickRaidZone(hero, zoneText) {
   const last = HUNT_ZONES.find((z) => z.id === hero.lastZone);
   const zone = last && hero.level >= last.min ? last : bestUnlocked(HUNT_ZONES, hero.level);
   return { zone };
+}
+
+/** Raids PRÓPRIAS (solo/anfitrião) já feitas hoje — ser convidado não entra aqui. */
+function raidsToday(hero, now) {
+  if (!hero.daily || hero.daily.day !== dayKey(now)) return 0;
+  return hero.daily.raids || 0;
 }
 
 /** O herói está pronto pra uma raid agora? (vivo, com HP e energia) */
@@ -1142,6 +1149,12 @@ export function startRaid(groupId, hostId, now = Date.now(), zoneText = "", invi
   const notReady = raidReady(hero, now);
   if (notReady) return notReady;
 
+  // Limite de raids próprias por dia (solo + como anfitrião). Ser convidado não conta.
+  const used = raidsToday(hero, now);
+  if (used >= RAID_SELF_PER_DAY) {
+    return { outcome: "RAID_LIMIT", used, max: RAID_SELF_PER_DAY };
+  }
+
   if (invitedId && invitedId !== hostId) {
     pendingRaids.set(groupId, { zoneId: zone.id, hostId, invitedId, createdAt: now, expiresAt: now + RAID_INVITE_MS });
     return { outcome: "OPENED", zone, boss: zone.boss, invitedId, expiresMs: RAID_INVITE_MS };
@@ -1164,6 +1177,13 @@ export function joinRaid(groupId, joinerId, now = Date.now()) {
   if (!hero) return notEligible(blocked);
   const notReady = raidReady(hero, now);
   if (notReady) return notReady;
+
+  // O anfitrião pode ter batido o limite depois de abrir o convite: anula.
+  const host = loadHero(groupId, raid.hostId, now);
+  if (host && raidsToday(host, now) >= RAID_SELF_PER_DAY) {
+    pendingRaids.delete(groupId);
+    return { outcome: "HOST_DONE", hostId: raid.hostId };
+  }
 
   const zone = HUNT_ZONES.find((z) => z.id === raid.zoneId);
   pendingRaids.delete(groupId);
@@ -1209,10 +1229,15 @@ function resolveRaid(groupId, heroIds, zone, now) {
   const win = bossHp <= 0;
   const totalCrits = parts.reduce((sum, p) => sum + p.crits, 0);
 
-  const heroes = parts.map((p) => {
+  const heroes = parts.map((p, index) => {
     p.hero.hp = Math.max(0, p.hp);
     p.hero.hpAt = now;
-    const out = { id: p.id, maxHp: p.stats.maxHp, energy: Math.floor(p.hero.energy), maxEnergy: maxEnergyOf(p.hero) };
+    // Só o iniciador (anfitrião/solo) gasta uma das raids do dia — o convidado não.
+    if (index === 0) {
+      const d = ensureDaily(p.hero, now);
+      d.raids = (d.raids || 0) + 1;
+    }
+    const out = { id: p.id, maxHp: p.stats.maxHp, energy: Math.floor(p.hero.energy), maxEnergy: maxEnergyOf(p.hero), raidsUsed: index === 0 ? p.hero.daily.raids : undefined };
 
     if (win) {
       const daily = ensureDaily(p.hero, now);
@@ -1254,7 +1279,18 @@ function resolveRaid(groupId, heroIds, zone, now) {
     return out;
   });
 
-  return { outcome: win ? "VICTORY" : "DEFEAT", solo: heroIds.length === 1, zone, boss, bossMaxHp: bossStats.hp, rounds, crits: totalCrits, heroes };
+  return {
+    outcome: win ? "VICTORY" : "DEFEAT",
+    solo: heroIds.length === 1,
+    zone,
+    boss,
+    bossMaxHp: bossStats.hp,
+    rounds,
+    crits: totalCrits,
+    heroes,
+    raidsUsed: heroes[0].raidsUsed, // raids próprias do anfitrião hoje (depois desta)
+    raidsMax: RAID_SELF_PER_DAY,
+  };
 }
 
 /** Quanto tempo até o HP voltar ao mínimo para lutar. */
