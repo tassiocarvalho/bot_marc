@@ -163,9 +163,10 @@ export const NO_ROD = { chance: 0.06, luck: 1 };
 
 /**
  * Bônus de OURO da pesca (/peixe) conforme a vara equipada. Multiplica só o
- * ganho (gold positivo); quanto melhor a vara, mais gold. Base (sem vara) +20%.
+ * ganho (gold positivo); quanto melhor a vara, mais gold. Base/vara normal +20%;
+ * as varas exclusivas do RPG turbinam de verdade: +40%, +60%, +80% e +100%.
  */
-export const FISHING_GOLD_MULT = { base: 1.2, bambu: 1.25, carbono: 1.3, mitica: 1.35, lendaria: 1.4 };
+export const FISHING_GOLD_MULT = { base: 1.2, bambu: 1.4, carbono: 1.6, mitica: 1.8, lendaria: 2.0 };
 
 /** Multiplicador de gold da pesca para a vara dada (base se não tiver vara). */
 export function fishingGoldMult(rodId) {
@@ -187,26 +188,26 @@ export const RARITIES = {
  * (cura, mágicos) pesam mais pra virem mais; bugigangas valem mais gold na venda.
  */
 export const TREASURES = {
-  // ── Comuns: bugigangas baratas + boa chance de uma cura simples. ──
-  concha: { id: "concha", name: "Concha Brilhante", emoji: "🐚", rarity: "comum", sell: 40, weight: 3 },
-  escama: { id: "escama", name: "Escama Prateada", emoji: "🪙", rarity: "comum", sell: 55, weight: 3 },
-  garrafa: { id: "garrafa", name: "Garrafa com Mensagem", emoji: "🍾", rarity: "comum", sell: 35, weight: 3 },
+  // ── Comuns: bugigangas + boa chance de uma cura simples. ──
+  concha: { id: "concha", name: "Concha Brilhante", emoji: "🐚", rarity: "comum", sell: 60, weight: 3 },
+  escama: { id: "escama", name: "Escama Prateada", emoji: "🪙", rarity: "comum", sell: 80, weight: 3 },
+  garrafa: { id: "garrafa", name: "Garrafa com Mensagem", emoji: "🍾", rarity: "comum", sell: 50, weight: 3 },
   curacomum: { id: "curacomum", rarity: "comum", item: "pocao", weight: 5 },
   // ── Incomuns ──
-  perola: { id: "perola", name: "Pérola", emoji: "⚪", rarity: "incomum", sell: 150, weight: 2 },
-  ancora: { id: "ancora", name: "Âncora Antiga", emoji: "⚓", rarity: "incomum", sell: 180, weight: 2 },
+  perola: { id: "perola", name: "Pérola", emoji: "⚪", rarity: "incomum", sell: 220, weight: 2 },
+  ancora: { id: "ancora", name: "Âncora Antiga", emoji: "⚓", rarity: "incomum", sell: 280, weight: 2 },
   pocao: { id: "pocao", rarity: "incomum", item: "pocao", weight: 5 },
   // ── Raros: itens mágicos mais prováveis (poção maior e elixir). ──
-  bussola: { id: "bussola", name: "Bússola do Capitão", emoji: "🧭", rarity: "raro", sell: 400, weight: 2 },
+  bussola: { id: "bussola", name: "Bússola do Capitão", emoji: "🧭", rarity: "raro", sell: 600, weight: 2 },
   pocaomaior: { id: "pocaomaior", rarity: "raro", item: "pocaomaior", weight: 4 },
   elixir: { id: "elixir", rarity: "raro", item: "elixir", weight: 4 },
   // ── Épicos: bugigangas valiosas + pergaminho de XP. ──
-  coroa: { id: "coroa", name: "Coroa Afundada", emoji: "👑", rarity: "epico", sell: 750, weight: 2 },
-  tridente: { id: "tridente", name: "Tridente Quebrado", emoji: "🔱", rarity: "epico", sell: 900, weight: 2 },
+  coroa: { id: "coroa", name: "Coroa Afundada", emoji: "👑", rarity: "epico", sell: 1000, weight: 2 },
+  tridente: { id: "tridente", name: "Tridente Quebrado", emoji: "🔱", rarity: "epico", sell: 1300, weight: 2 },
   pergaminho: { id: "pergaminho", rarity: "epico", item: "pergaminho", weight: 4 },
   // ── Lendários: revenda altíssima + raríssimo pergaminho épico (+100% XP). ──
-  leviata: { id: "leviata", name: "Escama de Leviatã", emoji: "🐉", rarity: "lendario", sell: 1500, weight: 3 },
-  kraken: { id: "kraken", name: "Baú do Kraken", emoji: "🧰", rarity: "lendario", sell: 2500, weight: 3 },
+  leviata: { id: "leviata", name: "Escama de Leviatã", emoji: "🐉", rarity: "lendario", sell: 2200, weight: 3 },
+  kraken: { id: "kraken", name: "Baú do Kraken", emoji: "🧰", rarity: "lendario", sell: 3500, weight: 3 },
   pergaminhoepico: { id: "pergaminhoepico", rarity: "lendario", item: "pergaminhoepico", weight: 2 },
 };
 

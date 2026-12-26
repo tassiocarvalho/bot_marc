@@ -727,12 +727,12 @@ describe("rpg: pesca de tesouros", () => {
     assert.ok(TREASURES.kraken.sell >= 1000);
   });
 
-  it("bônus de ouro da pesca sobe com a vara (sem vara +20%, até +40%)", () => {
+  it("bônus de ouro da pesca sobe com a vara (vara normal +20%, até +100%)", () => {
     assert.equal(fishingGoldMult(null), 1.2);
-    assert.equal(fishingGoldMult("bambu"), 1.25);
-    assert.equal(fishingGoldMult("carbono"), 1.3);
-    assert.equal(fishingGoldMult("mitica"), 1.35);
-    assert.equal(fishingGoldMult("lendaria"), 1.4);
+    assert.equal(fishingGoldMult("bambu"), 1.4);
+    assert.equal(fishingGoldMult("carbono"), 1.6);
+    assert.equal(fishingGoldMult("mitica"), 1.8);
+    assert.equal(fishingGoldMult("lendaria"), 2.0);
   });
 
   it("varas se compram e equipam como equipamento", () => {

@@ -53,7 +53,7 @@ const CATCHES = [
     emoji: "🥾",
     flop: "🎣〰️〰️🗑️  (puxou puro entulho)",
     title: "🗑️ *LIXO* 🗑️",
-    gold: [1, 3],
+    gold: [2, 6],
     items: [
       { name: "uma bota velha", kg: [0.8, 2] },
       { name: "um pneu de bicicleta", kg: [1, 3] },
@@ -72,7 +72,7 @@ const CATCHES = [
     chance: 27,
     emoji: "🐟",
     title: "🐟 *COMUM* 🐟",
-    gold: [3, 8],
+    gold: [18, 40],
     items: [
       { name: "um lambari", kg: [0.05, 0.3] },
       { name: "uma tilápia", kg: [0.5, 2] },
@@ -90,7 +90,7 @@ const CATCHES = [
     chance: 17,
     emoji: "🐠",
     title: "🐠 *RARO* 🐠",
-    gold: [10, 25],
+    gold: [55, 110],
     items: [
       { name: "um tucunaré", kg: [3, 9] },
       { name: "um dourado", kg: [5, 20] },
@@ -109,7 +109,7 @@ const CATCHES = [
     emoji: "☠️",
     flop: "🎣〰️🤢☠️  (veio lixo tóxico)",
     title: "☠️ *AZAR* ☠️",
-    gold: [-14, -1],
+    gold: [-20, -2],
     items: [
       { name: "um pneu careca cheio de larva de mosquito" },
       { name: "uma geladeira velha que caiu no rio (e a conta de luz junto)" },
@@ -150,7 +150,7 @@ const CATCHES = [
     chance: 7,
     emoji: "🦈",
     title: "🦈 *ÉPICO* 🦈",
-    gold: [30, 60],
+    gold: [140, 260],
     items: [
       { name: "um tubarão-branco", kg: [600, 1500] },
       { name: "um tubarão-martelo", kg: [200, 450] },
@@ -165,7 +165,7 @@ const CATCHES = [
     chance: 3,
     emoji: "🐉",
     title: "🐉 *LENDÁRIO* 🐉",
-    gold: [80, 150],
+    gold: [320, 550],
     items: [
       { name: "o pirarucu ancestral do Rio Amazonas", kg: [1000, 3000] },
       { name: "a baleia que engoliu o Pinóquio", kg: [5000, 9000] },
@@ -180,7 +180,7 @@ const CATCHES = [
     chance: 1,
     emoji: "🐳",
     title: "✨ *MÍTICO* ✨",
-    gold: [200, 350],
+    gold: [850, 1400],
     items: [
       { name: "um cardume contratado pra te encarar 👀", kg: null },
       { name: "o peixe que te deve 50 reais 💸", kg: null },
