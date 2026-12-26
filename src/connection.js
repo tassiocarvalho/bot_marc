@@ -35,6 +35,7 @@ import { startTempCleanup } from "./services/temp-cleanup.js";
 import "./utils/audioStickerProto.js";
 import { badMacHandler } from "./utils/badMacHandler.js";
 import { onlyNumbers, question } from "./utils/index.js";
+import { installSendQueue } from "./utils/sendQueue.js";
 import {
   bannerLog,
   errorLog,
@@ -138,6 +139,9 @@ export async function connect() {
     msgRetryCounterCache,
     shouldSyncHistoryMessage: () => false,
   });
+
+  // Serializa e espaça TODOS os envios (anti rate-overlimit em rajada).
+  installSendQueue(socket);
 
   // Pareado por QR, o Baileys salva a sessão (creds.me) mas deixa
   // registered=false; só o pareamento por código marca registered.

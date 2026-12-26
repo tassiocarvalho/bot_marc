@@ -21,6 +21,7 @@ import {
 import { processAutoSticker } from "../services/sticker.js";
 import { handleSoundReply } from "../services/stickerSound.js";
 import { badMacHandler } from "./badMacHandler.js";
+import { isTransientSendError } from "./sendQueue.js";
 import {
   getAutoResponderResponse,
   getPrefix,
@@ -228,7 +229,21 @@ export async function dynamicCommand(paramsHandler, startProcess) {
       return;
     }
 
-    if (error instanceof InvalidParameterError) {
+    if (isTransientSendError(error)) {
+      // Limite de taxa do WhatsApp (muita gente ao mesmo tempo). A fila de
+      // envio já tenta reenviar sozinha; aqui só avisamos de forma amigável,
+      // sem despejar "rate-overlimit" cru pro usuário.
+      errorLog(
+        `Limite de taxa ao executar ${command?.name}: ${error.message}`,
+      );
+      try {
+        await sendWarningReply(
+          "Tô recebendo muitos comandos ao mesmo tempo! Espere alguns segundos e tente de novo. ⏳",
+        );
+      } catch {
+        // Se nem o aviso sai (ainda barrado), desiste em silêncio.
+      }
+    } else if (error instanceof InvalidParameterError) {
       await sendWarningReply(`Parâmetros inválidos! ${error.message}`);
     } else if (error instanceof WarningError) {
       await sendWarningReply(error.message);
