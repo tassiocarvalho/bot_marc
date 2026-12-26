@@ -35,8 +35,10 @@ export function setCasinoFile(filePath) {
 export const CASINO_SEED = 8000; // pote inicial, piso e valor do reset do jackpot
 export const CASINO_FEE = 25; // taxa por giro (vai pro pote)
 export const CASINO_MIN_BALANCE = 100; // só joga quem tem ACIMA disso
-export const CASINO_SPINS_PER_WINDOW = 5; // giros por janela, por pessoa
+export const CASINO_SPINS_PER_WINDOW = 5; // giros grátis por janela, por pessoa
 export const CASINO_WINDOW_MS = 60 * 60 * 1000; // janela de 1 hora
+export const CASINO_EXTRA_SPIN_PRICE = 150; // preço de 1 giro extra comprado
+export const CASINO_EXTRA_SPIN_MAX_BUY = 20; // quantos giros extras dá pra comprar de uma vez
 
 // Chances de cada trio (o resto é derrota). Ganha algo ~1 em 7 giros.
 export const CASINO_JACKPOT_CHANCE = 0.02; // 7️⃣7️⃣7️⃣ → pote inteiro (1 em 50)
@@ -118,7 +120,7 @@ export function getPool(groupId) {
   return all[groupId]?.pool ?? CASINO_SEED;
 }
 
-/** Quantos giros a pessoa ainda tem na janela atual. */
+/** Quantos giros GRÁTIS a pessoa ainda tem na janela atual. */
 export function spinsLeft(groupId, player, now = Date.now()) {
   const all = readAll();
   const recent = (all[groupId]?.players?.[player]?.spins || []).filter(
@@ -126,6 +128,42 @@ export function spinsLeft(groupId, player, now = Date.now()) {
   );
 
   return Math.max(0, CASINO_SPINS_PER_WINDOW - recent.length);
+}
+
+/** Quantos giros EXTRAS comprados a pessoa tem guardados (não expiram). */
+export function extraSpins(groupId, player) {
+  const all = readAll();
+  return all[groupId]?.players?.[player]?.bonusSpins || 0;
+}
+
+/**
+ * Compra giros extras do cassino (guardados, não expiram). O gold vai pro banco
+ * central (como os outros gastos). Usados só depois de acabarem os grátis da hora.
+ */
+export function buyCasinoSpins(groupId, player, quantity = 1, now = Date.now()) {
+  const qty = Math.max(1, Math.min(CASINO_EXTRA_SPIN_MAX_BUY, Math.floor(Number(quantity) || 1)));
+  const price = CASINO_EXTRA_SPIN_PRICE * qty;
+
+  const paid = spendGold(groupId, player, price);
+  if (!paid.ok) {
+    return { outcome: "NO_GOLD", price, have: paid.have, qty };
+  }
+  depositBanco(groupId, price);
+
+  const all = readAll();
+  const group = getGroup(all, groupId);
+  const stats = (group.players[player] ??= { spins: [], won: 0, jackpots: 0 });
+  stats.bonusSpins = (stats.bonusSpins || 0) + qty;
+  writeAll(all);
+
+  return {
+    outcome: "BOUGHT",
+    qty,
+    price,
+    total: paid.total,
+    bonusSpins: stats.bonusSpins,
+    freeLeft: spinsLeft(groupId, player, now),
+  };
 }
 
 /** Ranking de quem mais ganhou no cassino do grupo. */
@@ -154,12 +192,15 @@ export function spin(groupId, player, now = Date.now()) {
   const group = getGroup(all, groupId);
   const stats = (group.players[player] ??= { spins: [], won: 0, jackpots: 0 });
 
-  // Limite de giros na janela.
+  // Limite de giros na janela: gasta os grátis da hora; esgotados, usa um giro
+  // extra comprado (se tiver). Sem grátis e sem extra: bloqueia.
   const recent = (stats.spins || []).filter(
     (time) => now - time < CASINO_WINDOW_MS,
   );
+  const freeAvailable = recent.length < CASINO_SPINS_PER_WINDOW;
+  const usingBonus = !freeAvailable && (stats.bonusSpins || 0) > 0;
 
-  if (recent.length >= CASINO_SPINS_PER_WINDOW) {
+  if (!freeAvailable && !usingBonus) {
     const nextFreeAt = recent[0] + CASINO_WINDOW_MS;
     stats.spins = recent;
     writeAll(all);
@@ -168,6 +209,7 @@ export function spin(groupId, player, now = Date.now()) {
       outcome: "LIMIT",
       waitMs: Math.max(MINUTE, nextFreeAt - now),
       spinsLeft: 0,
+      bonusSpins: 0,
     };
   }
 
@@ -183,13 +225,20 @@ export function spin(groupId, player, now = Date.now()) {
     return { outcome: "NO_GOLD", need: CASINO_FEE, have: paid.have };
   }
 
-  // Registra o giro e soma a taxa no pote.
-  recent.push(now);
-  stats.spins = recent;
+  // Registra o giro e soma a taxa no pote. Giro grátis entra na janela; giro
+  // extra comprado é descontado do estoque (não conta na janela da hora).
+  if (usingBonus) {
+    stats.bonusSpins = (stats.bonusSpins || 0) - 1;
+    stats.spins = recent;
+  } else {
+    recent.push(now);
+    stats.spins = recent;
+  }
   group.pool += CASINO_FEE;
 
   const roll = Math.random();
-  const spinsRemaining = CASINO_SPINS_PER_WINDOW - recent.length;
+  const spinsRemaining = Math.max(0, CASINO_SPINS_PER_WINDOW - recent.length);
+  const bonusRemaining = stats.bonusSpins || 0;
 
   // Define o prêmio pelo sorteio. Faixas somadas (jackpot < 50% < 20%).
   let tier = null;
@@ -234,6 +283,7 @@ export function spin(groupId, player, now = Date.now()) {
       pool: group.pool,
       total,
       spinsLeft: spinsRemaining,
+      bonusSpins: bonusRemaining,
     };
   }
 
@@ -249,5 +299,6 @@ export function spin(groupId, player, now = Date.now()) {
     pool: group.pool,
     total: paid.total,
     spinsLeft: spinsRemaining,
+    bonusSpins: bonusRemaining,
   };
 }

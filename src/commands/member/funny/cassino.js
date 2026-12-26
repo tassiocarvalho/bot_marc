@@ -6,10 +6,13 @@
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import {
+  CASINO_EXTRA_SPIN_PRICE,
   CASINO_FEE,
   CASINO_MIN_BALANCE,
   CASINO_SEED,
   CASINO_SPINS_PER_WINDOW,
+  buyCasinoSpins,
+  extraSpins,
   getPool,
   spin,
   spinsLeft,
@@ -39,14 +42,43 @@ export default {
 
     const sub = (args[0] || "").toLowerCase();
 
+    // Linha "giros" mostrando os grátis da hora + os extras comprados.
+    const spinsLine = (free, bonus) =>
+      `🎟️ Giros: *${free}/${CASINO_SPINS_PER_WINDOW}* grátis${bonus ? ` + *${bonus}* extra(s) 🎫` : ""}`;
+
+    // Comprar giros extras: /cassino comprar [qtd] (ou /cassino giros 3).
+    if (["comprar", "comprargiros", "giros", "giro", "buy", "comprar-giros"].includes(sub)) {
+      let qty = 1;
+      const qtyArg = args.find((a) => /^\d+$/.test(a));
+      if (qtyArg) qty = Number(qtyArg);
+
+      const bought = buyCasinoSpins(remoteJid, player, qty);
+      if (bought.outcome === "NO_GOLD") {
+        throw new WarningError(
+          `🎫 ${bought.qty} giro(s) extra custam *${fmt(bought.price)} gold* (${fmt(CASINO_EXTRA_SPIN_PRICE)} cada) e você só tem *${fmt(bought.have)}*.\nJunte mais com *${prefix}diario*, *${prefix}peixe* e *${prefix}pet*.`,
+        );
+      }
+      return sendReply(
+        `🎫 *GIROS EXTRAS COMPRADOS!* 🎰
+${DIV}
+Você levou *${bought.qty}* giro(s) extra por *${fmt(bought.price)} gold*.
+🎟️ Agora tem *${bought.freeLeft}* grátis nesta hora + *${bought.bonusSpins}* extra(s) guardado(s).
+🪙 Saldo: *${fmt(bought.total)}*
+${DIV}
+Os extras não expiram e só são usados quando acabam os grátis da hora. Gire com *${prefix}cassino*! 🍀`,
+        [player],
+      );
+    }
+
     // Mostrar o pote e quantos giros ainda restam.
     if (["pote", "pool", "status", "info"].includes(sub)) {
       return sendReply(
         `🎰 *CASSINO 777* 🎰
 ${DIV}
 💰 Pote atual: *${fmt(getPool(remoteJid))} gold*
-🎟️ Seus giros nesta hora: *${spinsLeft(remoteJid, player)}/${CASINO_SPINS_PER_WINDOW}*
+${spinsLine(spinsLeft(remoteJid, player), extraSpins(remoteJid, player))}
 💵 Taxa por giro: *${fmt(CASINO_FEE)} gold* (precisa ter acima de ${fmt(CASINO_MIN_BALANCE)})
+🎫 Giro extra: *${fmt(CASINO_EXTRA_SPIN_PRICE)} gold* — *${prefix}cassino comprar [qtd]*
 ${DIV}
 🏆 *Prêmios*
 7️⃣7️⃣7️⃣ → pote inteiro 🤑
@@ -62,7 +94,7 @@ Gire com *${prefix}cassino*! 🍀`,
 
     if (result.outcome === "LIMIT") {
       throw new WarningError(
-        `🎰 Chega por agora! Você já usou seus ${CASINO_SPINS_PER_WINDOW} giros. Volte em ${formatDuration(result.waitMs)}.`,
+        `🎰 Acabaram seus ${CASINO_SPINS_PER_WINDOW} giros grátis da hora! Volte em ${formatDuration(result.waitMs)} ⏳\n🎫 Ou compre giros extras agora: *${prefix}cassino comprar* (${fmt(CASINO_EXTRA_SPIN_PRICE)} gold cada, ex.: *${prefix}cassino comprar 3*).`,
       );
     }
 
@@ -93,7 +125,7 @@ Gire com *${prefix}cassino*! 🍀`,
 ${headline}
 
 💰 Pote agora: *${fmt(result.pool)} gold*
-🎟️ Giros restantes: *${result.spinsLeft}/${CASINO_SPINS_PER_WINDOW}* · Seu saldo: *${fmt(result.total)}*`,
+${spinsLine(result.spinsLeft, result.bonusSpins)} · 🪙 Saldo: *${fmt(result.total)}*`,
         [player],
       );
     }
@@ -111,7 +143,7 @@ ${headline}
 
 ${flavor}
 💰 Pote acumulado: *${fmt(result.pool)} gold*
-🎟️ Giros restantes: *${result.spinsLeft}/${CASINO_SPINS_PER_WINDOW}* · Saldo: *${fmt(result.total)}*`,
+${spinsLine(result.spinsLeft, result.bonusSpins)} · 🪙 Saldo: *${fmt(result.total)}*`,
       [player],
     );
   },
