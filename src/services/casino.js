@@ -2,12 +2,12 @@
  * 🎰 Cassino 777 do grupo.
  *
  * Caça-níquel de 3 rolos. Cada giro cobra uma taxa que vai pro *pote* do grupo.
- * O pote começa em 8000 e acumula a cada giro. Prêmios por trio:
- *   7️⃣7️⃣7️⃣ → leva o pote inteiro (reseta pra 8000)
+ * O pote começa em 10000 e acumula a cada giro. Prêmios por trio:
+ *   7️⃣7️⃣7️⃣ → leva o pote inteiro (reseta pra 10000)
  *   💲💲💲 → leva 30% do pote
  *   😁😁😁 → leva 10% do pote
- * O pote nunca cai abaixo de 8000 (o "ponto 0"): depois de um prêmio parcial,
- * se baixaria de 8000, fica em 8000.
+ * O pote nunca cai abaixo de 10000 (o "ponto 0"): depois de um prêmio parcial,
+ * se baixaria de 10000, fica em 10000.
  *
  * O gold dos jogadores é movido pelo serviço de gold (taxa debitada, prêmio
  * creditado). Aqui guardamos só o pote, o limite de giros e quanto cada um já
@@ -32,7 +32,7 @@ export function setCasinoFile(filePath) {
 }
 
 // ───────────────────────── AJUSTES DO CASSINO ──────────────────────────
-export const CASINO_SEED = 8000; // pote inicial, piso e valor do reset do jackpot
+export const CASINO_SEED = 10000; // pote inicial, piso e valor do reset do jackpot
 export const CASINO_FEE = 25; // taxa por giro (vai pro pote)
 export const CASINO_MIN_BALANCE = 100; // só joga quem tem ACIMA disso
 export const CASINO_SPINS_PER_WINDOW = 5; // giros grátis por janela, por pessoa

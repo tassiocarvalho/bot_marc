@@ -35,9 +35,9 @@ afterEach(() => {
 });
 
 describe("cassino: pote e giros", () => {
-  it("o pote começa no piso de 8000", () => {
-    assert.equal(CASINO_SEED, 8000);
-    assert.equal(getPool(G), 8000);
+  it("o pote começa no piso de 10000", () => {
+    assert.equal(CASINO_SEED, 10000);
+    assert.equal(getPool(G), 10000);
   });
 
   it("comprar giros extras: metade no pote, metade no banco, e fica guardado", () => {
