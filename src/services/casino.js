@@ -36,7 +36,7 @@ export const CASINO_SEED = 8000; // pote inicial, piso e valor do reset do jackp
 export const CASINO_FEE = 25; // taxa por giro (vai pro pote)
 export const CASINO_MIN_BALANCE = 100; // só joga quem tem ACIMA disso
 export const CASINO_SPINS_PER_WINDOW = 5; // giros grátis por janela, por pessoa
-export const CASINO_WINDOW_MS = 60 * 60 * 1000; // janela de 1 hora
+export const CASINO_WINDOW_MS = 3 * 60 * 60 * 1000; // janela de 3 horas
 export const CASINO_EXTRA_SPIN_PRICE = 150; // preço de 1 giro extra comprado
 export const CASINO_EXTRA_SPIN_MAX_BUY = 20; // quantos giros extras dá pra comprar de uma vez
 
@@ -148,18 +148,26 @@ export function buyCasinoSpins(groupId, player, quantity = 1, now = Date.now()) 
   if (!paid.ok) {
     return { outcome: "NO_GOLD", price, have: paid.have, qty };
   }
-  depositBanco(groupId, price);
+
+  // Metade do valor engorda o pote do cassino; a outra metade vai pro banco central.
+  const toPool = Math.floor(price / 2);
+  const toBanco = price - toPool;
+  depositBanco(groupId, toBanco);
 
   const all = readAll();
   const group = getGroup(all, groupId);
   const stats = (group.players[player] ??= { spins: [], won: 0, jackpots: 0 });
   stats.bonusSpins = (stats.bonusSpins || 0) + qty;
+  group.pool += toPool;
   writeAll(all);
 
   return {
     outcome: "BOUGHT",
     qty,
     price,
+    toPool,
+    toBanco,
+    pool: group.pool,
     total: paid.total,
     bonusSpins: stats.bonusSpins,
     freeLeft: spinsLeft(groupId, player, now),

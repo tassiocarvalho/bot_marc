@@ -40,18 +40,25 @@ describe("cassino: pote e giros", () => {
     assert.equal(getPool(G), 8000);
   });
 
-  it("comprar giros extras: desconta gold, vai pro banco e fica guardado", () => {
+  it("comprar giros extras: metade no pote, metade no banco, e fica guardado", () => {
     addGold(G, A, 10000);
     const bancoBefore = getBanco(G);
+    const poolBefore = getPool(G);
+    const price = CASINO_EXTRA_SPIN_PRICE * 3;
+    const toPool = Math.floor(price / 2);
+    const toBanco = price - toPool;
 
     const bought = buyCasinoSpins(G, A, 3, T);
     assert.equal(bought.outcome, "BOUGHT");
     assert.equal(bought.qty, 3);
-    assert.equal(bought.price, CASINO_EXTRA_SPIN_PRICE * 3);
+    assert.equal(bought.price, price);
+    assert.equal(bought.toPool, toPool);
+    assert.equal(bought.toBanco, toBanco);
     assert.equal(bought.bonusSpins, 3);
     assert.equal(extraSpins(G, A), 3);
-    assert.equal(getGold(G, A), 10000 - CASINO_EXTRA_SPIN_PRICE * 3);
-    assert.equal(getBanco(G), bancoBefore + CASINO_EXTRA_SPIN_PRICE * 3);
+    assert.equal(getGold(G, A), 10000 - price);
+    assert.equal(getBanco(G), bancoBefore + toBanco);
+    assert.equal(getPool(G), poolBefore + toPool); // metade engordou o pote
   });
 
   it("sem gold não compra giro extra", () => {

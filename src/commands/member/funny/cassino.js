@@ -32,7 +32,7 @@ export default {
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({ args, isGroup, prefix, remoteJid, sendReply, socket, webMessage }) => {
+  handle: async ({ fullArgs, isGroup, prefix, remoteJid, sendReply, socket, webMessage }) => {
     if (!isGroup) {
       throw new WarningError("O cassino só funciona em grupos!");
     }
@@ -40,16 +40,18 @@ export default {
     const player = await getSenderPlayerId(socket, webMessage);
     if (!player) return;
 
-    const sub = (args[0] || "").toLowerCase();
+    // O framework não separa os args por espaço (só por / \ |), então divido aqui.
+    const words = (fullArgs || "").trim().split(/\s+/).filter(Boolean);
+    const sub = (words[0] || "").toLowerCase();
 
-    // Linha "giros" mostrando os grátis da hora + os extras comprados.
+    // Linha "giros" mostrando os grátis da janela + os extras comprados.
     const spinsLine = (free, bonus) =>
-      `🎟️ Giros: *${free}/${CASINO_SPINS_PER_WINDOW}* grátis${bonus ? ` + *${bonus}* extra(s) 🎫` : ""}`;
+      `🎟️ Giros: *${free}/${CASINO_SPINS_PER_WINDOW}* grátis (a cada 3h)${bonus ? ` + *${bonus}* extra(s) 🎫` : ""}`;
 
     // Comprar giros extras: /cassino comprar [qtd] (ou /cassino giros 3).
     if (["comprar", "comprargiros", "giros", "giro", "buy", "comprar-giros"].includes(sub)) {
       let qty = 1;
-      const qtyArg = args.find((a) => /^\d+$/.test(a));
+      const qtyArg = words.find((a) => /^\d+$/.test(a));
       if (qtyArg) qty = Number(qtyArg);
 
       const bought = buyCasinoSpins(remoteJid, player, qty);
@@ -62,10 +64,11 @@ export default {
         `🎫 *GIROS EXTRAS COMPRADOS!* 🎰
 ${DIV}
 Você levou *${bought.qty}* giro(s) extra por *${fmt(bought.price)} gold*.
-🎟️ Agora tem *${bought.freeLeft}* grátis nesta hora + *${bought.bonusSpins}* extra(s) guardado(s).
-🪙 Saldo: *${fmt(bought.total)}*
+💰 Metade (*${fmt(bought.toPool)}*) engordou o pote · 🏦 metade (*${fmt(bought.toBanco)}*) foi pro banco da loteria.
+🎟️ Agora tem *${bought.freeLeft}* grátis + *${bought.bonusSpins}* extra(s) guardado(s).
+💰 Pote agora: *${fmt(bought.pool)} gold* · 🪙 Saldo: *${fmt(bought.total)}*
 ${DIV}
-Os extras não expiram e só são usados quando acabam os grátis da hora. Gire com *${prefix}cassino*! 🍀`,
+Os extras não expiram e só são usados quando acabam os grátis da janela. Gire com *${prefix}cassino*! 🍀`,
         [player],
       );
     }
@@ -94,7 +97,7 @@ Gire com *${prefix}cassino*! 🍀`,
 
     if (result.outcome === "LIMIT") {
       throw new WarningError(
-        `🎰 Acabaram seus ${CASINO_SPINS_PER_WINDOW} giros grátis da hora! Volte em ${formatDuration(result.waitMs)} ⏳\n🎫 Ou compre giros extras agora: *${prefix}cassino comprar* (${fmt(CASINO_EXTRA_SPIN_PRICE)} gold cada, ex.: *${prefix}cassino comprar 3*).`,
+        `🎰 Acabaram seus ${CASINO_SPINS_PER_WINDOW} giros grátis (eles voltam a cada 3h)! O próximo libera em ${formatDuration(result.waitMs)} ⏳\n🎫 Ou compre giros extras agora: *${prefix}cassino comprar* (${fmt(CASINO_EXTRA_SPIN_PRICE)} gold cada, ex.: *${prefix}cassino comprar 3*).`,
       );
     }
 
