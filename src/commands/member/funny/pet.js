@@ -28,7 +28,9 @@ import {
   titleFor,
   wakeUp,
 } from "../../../services/pet.js";
+import { petRpgReward } from "../../../services/rpg.js";
 import { addStickerMetadata } from "../../../services/sticker.js";
+import { isActiveRpgGroup } from "../../../utils/database.js";
 import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId, resolvePlayerId, splitWords } from "../../../utils/playerId.js";
 
@@ -138,8 +140,35 @@ export default {
       }
     };
 
-    /** Envia figurinha + texto de um resultado do serviço. */
-    const show = async (result) => {
+    /** Monta a linha de recompensa do RPG (XP/ouro/tesouro/item) por cuidar do pet. */
+    const petRewardText = (r) => {
+      const lines = [`⚔️ *RPG:* +${r.xp} XP · +${r.bonusGold} 🪙 (total: ${r.total})`];
+      if (r.treasure) {
+        lines.push(
+          `🎁 Seu pet achou no passeio: ${r.treasure.emoji} *${r.treasure.name}* — vale *${r.treasure.sell} gold* (*${prefix}r vender ${r.treasure.id}*)`
+        );
+      }
+      if (r.item) {
+        lines.push(`🎁 Seu pet trouxe: ${r.item.emoji} *${r.item.name}* (*${prefix}r usar ${r.item.id}*)`);
+      }
+      if (r.levelsUp) {
+        const unlocked = [
+          ...(r.unlocked?.zones || []).map((z) => `${z.emoji} ${z.name}`),
+          ...(r.unlocked?.places || []).map((p) => `${p.emoji} ${p.name}`),
+        ];
+        lines.push(
+          `⬆️ Subiu pro *Nv.${r.level}* no RPG!${unlocked.length ? ` Liberou: ${unlocked.join(", ")}` : ""}`
+        );
+      }
+      return `\n\n${lines.join("\n")}`;
+    };
+
+    /**
+     * Envia figurinha + texto de um resultado do serviço.
+     * @param {object} result resultado do serviço do pet
+     * @param {string|null} rpgAction ação de cuidado (comer/passear/...) pra recompensa do RPG
+     */
+    const show = async (result, rpgAction = null) => {
       if (result.error === "NO_PET") throw noPet();
       if (result.error) {
         if (result.pet && result.mood) await sendPetSticker(result.pet, result.mood);
@@ -157,11 +186,19 @@ export default {
         }
       }
 
-      return sendReply(fix(result.text) + goldNote);
+      // Quem joga RPG ganha XP/ouro extra e, por sorte, tesouro/item cuidando do pet.
+      // Só quando o cuidado valeu pontos (evita farmar RPG spammando a ação).
+      let rpgNote = "";
+      if (rpgAction && result.earned > 0 && isActiveRpgGroup(remoteJid)) {
+        const reward = petRpgReward(remoteJid, owner, rpgAction, result.pet?.nivel || 1);
+        if (reward) rpgNote = petRewardText(reward);
+      }
+
+      return sendReply(fix(result.text) + goldNote + rpgNote);
     };
 
     if (ACTION_ALIASES[action]) {
-      return show(doAction(remoteJid, owner, ACTION_ALIASES[action]));
+      return show(doAction(remoteJid, owner, ACTION_ALIASES[action]), ACTION_ALIASES[action]);
     }
 
     switch (action) {

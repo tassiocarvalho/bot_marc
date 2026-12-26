@@ -115,6 +115,9 @@ export const WEAPONS = {
   arco: { id: "arco", name: "Arco Recurvo", emoji: "🏹", level: 10, price: 1500, atk: 48, crit: 0.05 },
   cajado: { id: "cajado", name: "Cajado Elemental", emoji: "🪄", level: 15, price: 3500, atk: 75, magic: 0.1 },
   lamina: { id: "lamina", name: "Lâmina de Dragão", emoji: "🐉", level: 25, price: 8000, atk: 140, pierce: 0.1 },
+  machado: { id: "machado", name: "Machado do Carrasco", emoji: "🪓", level: 30, price: 13000, atk: 185, pierce: 0.15 },
+  gladio: { id: "gladio", name: "Gládio Relâmpago", emoji: "⚡", level: 35, price: 19000, atk: 235, crit: 0.1 },
+  juizo: { id: "juizo", name: "Lâmina do Juízo Final", emoji: "☄️", level: 40, price: 28000, atk: 300, magic: 0.18, pierce: 0.12 },
 };
 
 export const ARMORS = {
@@ -123,6 +126,9 @@ export const ARMORS = {
   aco: { id: "aco", name: "Placas de Aço", emoji: "🛡️", level: 10, price: 1400, def: 40, hp: 50 },
   manto: { id: "manto", name: "Manto do Vazio", emoji: "🌌", level: 15, price: 3200, def: 65, hp: 100 },
   dragao: { id: "dragao", name: "Armadura de Dragão", emoji: "🐲", level: 25, price: 7500, def: 120, critResist: 0.25 },
+  egide: { id: "egide", name: "Égide Rúnica", emoji: "🔰", level: 30, price: 12500, def: 160, hp: 160, critResist: 0.28 },
+  colosso: { id: "colosso", name: "Carapaça do Colosso", emoji: "🪨", level: 35, price: 18500, def: 205, hp: 220, critResist: 0.32 },
+  celestial: { id: "celestial", name: "Égide Celestial", emoji: "🌠", level: 40, price: 27000, def: 260, hp: 300, critResist: 0.38 },
 };
 
 export const ITEMS = {
@@ -149,28 +155,44 @@ export const JOIN_MIN_GOLD = 300;
 // ───────────────────────── PESCA COM TESOUROS ─────────────────────────
 /**
  * Varas de pesca. `chance` = chance de vir um tesouro junto com o /peixe;
- * `luck` multiplica o peso das raridades raro, épico e lendário.
+ * `luck` multiplica o peso das raridades raro, épico e lendário;
+ * `safe` = o quanto a vara corta o azar (puxar nada / gold negativo), de 0 a ~0,9:
+ *   quanto melhor a vara, mais difícil pescar prejuízo ou voltar de mãos vazias;
+ * `plays` = quantas pescarias por hora a vara libera (vara boa, mais fôlego).
  */
 export const RODS = {
-  bambu: { id: "bambu", name: "Vara de Bambu", emoji: "🎋", level: 1, price: 200, chance: 0.12, luck: 1.3 },
-  carbono: { id: "carbono", name: "Vara de Carbono", emoji: "🎣", level: 5, price: 800, chance: 0.18, luck: 1.8 },
-  mitica: { id: "mitica", name: "Vara Mítica", emoji: "🔱", level: 12, price: 3000, chance: 0.24, luck: 2.5 },
-  lendaria: { id: "lendaria", name: "Vara Lendária", emoji: "🌟", level: 20, price: 7000, chance: 0.3, luck: 3.5 },
+  bambu: { id: "bambu", name: "Vara de Bambu", emoji: "🎋", level: 1, price: 200, chance: 0.12, luck: 1.3, safe: 0.15, plays: 12 },
+  carbono: { id: "carbono", name: "Vara de Carbono", emoji: "🎣", level: 5, price: 800, chance: 0.18, luck: 1.8, safe: 0.3, plays: 13 },
+  mitica: { id: "mitica", name: "Vara Mítica", emoji: "🔱", level: 12, price: 3000, chance: 0.24, luck: 2.5, safe: 0.45, plays: 15 },
+  lendaria: { id: "lendaria", name: "Vara Lendária", emoji: "🌟", level: 20, price: 7000, chance: 0.3, luck: 3.5, safe: 0.6, plays: 17 },
+  abissal: { id: "abissal", name: "Vara Abissal", emoji: "🌊", level: 30, price: 14000, chance: 0.36, luck: 4.5, safe: 0.75, plays: 18 },
+  divina: { id: "divina", name: "Vara Divina", emoji: "✨", level: 40, price: 30000, chance: 0.42, luck: 6, safe: 0.9, plays: 20 },
 };
 
-/** Sem vara: chance pequena e sorte normal. */
-export const NO_ROD = { chance: 0.06, luck: 1 };
+/** Sem vara: chance pequena, sorte normal, sem proteção e 10 pescarias/hora. */
+export const NO_ROD = { chance: 0.06, luck: 1, safe: 0, plays: 10 };
 
 /**
  * Bônus de OURO da pesca (/peixe) conforme a vara equipada. Multiplica só o
  * ganho (gold positivo); quanto melhor a vara, mais gold. Base/vara normal +20%;
- * as varas exclusivas do RPG turbinam de verdade: +40%, +60%, +80% e +100%.
+ * as varas exclusivas do RPG turbinam de verdade: +40%, +60%, +80%, +100% e as
+ * duas novas chegam a +120% e +150%.
  */
-export const FISHING_GOLD_MULT = { base: 1.2, bambu: 1.4, carbono: 1.6, mitica: 1.8, lendaria: 2.0 };
+export const FISHING_GOLD_MULT = { base: 1.2, bambu: 1.4, carbono: 1.6, mitica: 1.8, lendaria: 2.0, abissal: 2.2, divina: 2.5 };
 
 /** Multiplicador de gold da pesca para a vara dada (base se não tiver vara). */
 export function fishingGoldMult(rodId) {
   return FISHING_GOLD_MULT[rodId] || FISHING_GOLD_MULT.base;
+}
+
+/**
+ * Vantagens de pesca da vara para o /peixe: proteção contra azar (`safe`),
+ * pescarias/hora liberadas (`plays`) e o multiplicador de ouro (`goldMult`).
+ * Sem vara (ou fora do RPG): os valores da NO_ROD + ouro base.
+ */
+export function fishingPerks(rodId) {
+  const rod = RODS[rodId] || NO_ROD;
+  return { safe: rod.safe || 0, plays: rod.plays || NO_ROD.plays, goldMult: fishingGoldMult(rodId) };
 }
 
 export const RARITIES = {
@@ -224,11 +246,17 @@ const ALIASES = {
   arco: "arco", arcorecurvo: "arco",
   cajado: "cajado", cajadoelemental: "cajado",
   lamina: "lamina", laminadedragao: "lamina", laminadragao: "lamina",
+  machado: "machado", machadodocarrasco: "machado", carrasco: "machado",
+  gladio: "gladio", gladiorelampago: "gladio", relampago: "gladio",
+  juizo: "juizo", laminadojuizofinal: "juizo", laminadojuizo: "juizo", juizofinal: "juizo",
   couro: "couro", armaduradecouro: "couro",
   malha: "malha", cota: "malha", cotademalha: "malha",
   aco: "aco", placas: "aco", placasdeaco: "aco",
   manto: "manto", mantodovazio: "manto",
   dragao: "dragao", armaduradedragao: "dragao", armaduradragao: "dragao",
+  egide: "egide", egiderunica: "egide", runica: "egide",
+  colosso: "colosso", carapacadocolosso: "colosso", carapaca: "colosso",
+  celestial: "celestial", egidecelestial: "celestial", armaduracelestial: "celestial",
   pocao: "pocao", pocaomenor: "pocao", pocaodecura: "pocao", cura: "pocao", potion: "pocao",
   pocaomaior: "pocaomaior", maior: "pocaomaior",
   energia: "energia", pocaodeenergia: "energia", pocaoenergia: "energia", bateria: "energia", stamina: "energia",
@@ -242,6 +270,8 @@ const ALIASES = {
   carbono: "carbono", varadecarbono: "carbono", varacarbono: "carbono",
   mitica: "mitica", varamitica: "mitica",
   lendaria: "lendaria", varalendaria: "lendaria",
+  abissal: "abissal", varaabissal: "abissal",
+  divina: "divina", varadivina: "divina",
   concha: "concha", conchabrilhante: "concha",
   escama: "escama", escamaprateada: "escama",
   garrafa: "garrafa", garrafacommensagem: "garrafa", mensagem: "garrafa",
@@ -1760,6 +1790,82 @@ export function equippedRod(groupId, playerId, now = Date.now()) {
   return rod
     ? { id: rod.id, name: rod.name, emoji: rod.emoji, custom: true }
     : { id: null, name: "Vara Padrão", emoji: "🎣", custom: false };
+}
+
+// ───────────────────────── PET ↔ RPG ─────────────────────────
+/** Recompensa do RPG por cuidar do pet (/pet). Só pra quem já joga RPG. */
+export const PET_RPG = {
+  xpMin: 12, // XP mínimo pro herói por cuidado
+  xpMax: 28, // XP máximo
+  goldMin: 8, // ouro extra mínimo pra quem tem pet
+  goldMax: 25, // ouro extra máximo
+  treasureChance: 0.22, // /pet passear: achar tesouro raro (1k+)
+  itemChance: 0.25, // /pet comer: ganhar item bom
+};
+
+// Tesouros caros (1k+) que o pet pode achar no passeio — mais valioso = mais raro.
+const PET_TREASURE_POOL = [
+  { id: "coroa", weight: 10 },
+  { id: "tridente", weight: 7 },
+  { id: "leviata", weight: 3 },
+  { id: "kraken", weight: 1 },
+];
+// Itens bons que o pet pode trazer ao comer — a cura é a mais comum.
+const PET_ITEM_POOL = [
+  { id: "pocao", weight: 10 },
+  { id: "pocaomaior", weight: 5 },
+  { id: "elixir", weight: 4 },
+  { id: "pergaminho", weight: 2 },
+];
+
+/**
+ * Cuidou do pet no /pet e joga RPG? Ganha XP no herói, um ouro extra e, por
+ * sorte, um tesouro raro (no passeio) ou um item bom (ao comer). Quem não tem
+ * ficha de herói recebe null (o pet funciona normal, sem os extras do RPG).
+ *
+ * @param {string} action ação de cuidado: comer, passear, brincar, carinho, banho, dormir
+ * @param {number} petLevel nível atual do pet (dá um tico a mais de XP)
+ */
+export function petRpgReward(groupId, playerId, action, petLevel = 1, now = Date.now()) {
+  const hero = loadHero(groupId, playerId, now);
+  if (!hero) return null;
+
+  const xp = randInt(PET_RPG.xpMin, PET_RPG.xpMax) + Math.floor((petLevel || 1) / 2);
+  const levelBefore = hero.level;
+  const levelsUp = gainXp(hero, xp);
+
+  let treasure = null;
+  if (action === "passear" && random() < PET_RPG.treasureChance) {
+    const chosen = weightedPick(PET_TREASURE_POOL);
+    const t = TREASURES[chosen.id];
+    hero.tesouros[t.id] = (hero.tesouros[t.id] || 0) + 1;
+    treasure = { id: t.id, name: t.name, emoji: t.emoji, sell: t.sell };
+  }
+
+  let item = null;
+  if (action === "comer" && random() < PET_RPG.itemChance) {
+    const chosen = weightedPick(PET_ITEM_POOL);
+    const i = ITEMS[chosen.id];
+    hero.inventory[i.id] = (hero.inventory[i.id] || 0) + 1;
+    item = { id: i.id, name: i.name, emoji: i.emoji };
+  }
+
+  saveHero(hero);
+
+  // Ouro extra pra quem tem pet (fora do teto de PvE: é recompensa de cuidado).
+  const bonusGold = randInt(PET_RPG.goldMin, PET_RPG.goldMax);
+  const total = addGold(groupId, playerId, bonusGold);
+
+  return {
+    xp,
+    bonusGold,
+    total,
+    levelsUp,
+    level: hero.level,
+    unlocked: unlockedBetween(levelBefore, hero.level),
+    treasure,
+    item,
+  };
 }
 
 /** A figurinha da ficha pode sair agora? (só checa, NÃO consome o cooldown) */

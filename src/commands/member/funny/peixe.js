@@ -1,14 +1,15 @@
 import { PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import { addGold, enrollPlayer, getGold } from "../../../services/gold.js";
-import { equippedRod, fishingGoldMult, rollFishingTreasure } from "../../../services/rpg.js";
+import { equippedRod, fishingPerks, rollFishingTreasure } from "../../../services/rpg.js";
 import { addFishingCatch, isActiveRpgGroup } from "../../../utils/database.js";
 import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
 
 // Limite de pescarias por pessoa, por grupo, na última hora. Evita que alguém
 // infle o rank mandando /peixe sem parar. Fica em memória (zera se o bot
-// reinicia), que é suficiente para spam.
+// reinicia), que é suficiente para spam. O teto base é 10, mas uma vara boa
+// libera mais pescarias/hora (até 20 com a Vara Divina).
 const PLAYS_PER_HOUR = 10;
 const WINDOW_IN_MILLISECONDS = 60 * 60 * 1000;
 const playLog = new Map();
@@ -18,15 +19,16 @@ const playLog = new Map();
  * passaram de uma hora. Só registra a jogada quando ela é permitida.
  *
  * @param {string} key grupo + jogador
+ * @param {number} maxPlays teto de pescarias/hora (varia com a vara)
  * @returns {{allowed: boolean, minutesLeft: number}}
  */
-function registerPlay(key) {
+function registerPlay(key, maxPlays = PLAYS_PER_HOUR) {
   const now = Date.now();
   const recent = (playLog.get(key) || []).filter(
     (time) => now - time < WINDOW_IN_MILLISECONDS,
   );
 
-  if (recent.length >= PLAYS_PER_HOUR) {
+  if (recent.length >= maxPlays) {
     const nextFreeAt = recent[0] + WINDOW_IN_MILLISECONDS;
     const minutesLeft = Math.max(1, Math.ceil((nextFreeAt - now) / 60000));
 
@@ -197,15 +199,31 @@ function pick(list) {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-function drawCatch() {
-  let roll = Math.random() * 100;
+/** Resultado "azarado": prejuízo (gold negativo) ou fracasso sem nada fisgado. */
+function isUnlucky(option) {
+  if (option.bad) return true;
+  if (option.items) return false;
+  const [min, max] = option.gold || [0, 0];
+  return min <= 0 && max <= 0;
+}
 
-  for (const option of CATCHES) {
-    roll -= option.chance;
+/**
+ * Sorteia o que vem do rio. `safe` (0 a ~0,9) é a proteção da vara: corta o peso
+ * dos resultados azarados (prejuízo / voltar de mãos vazias) e redistribui essa
+ * chance pros resultados bons. Vara melhor = mais difícil pescar prejuízo.
+ */
+function drawCatch(safe = 0) {
+  const factor = Math.max(0, 1 - safe);
+  const entries = CATCHES.map((option) => ({
+    option,
+    weight: option.chance * (isUnlucky(option) ? factor : 1),
+  }));
+  const total = entries.reduce((sum, entry) => sum + entry.weight, 0);
 
-    if (roll < 0) {
-      return option;
-    }
+  let roll = Math.random() * total;
+  for (const entry of entries) {
+    roll -= entry.weight;
+    if (roll < 0) return entry.option;
   }
 
   return CATCHES[0];
@@ -270,14 +288,20 @@ export default {
     // ID canônico (mesmo usado no pet e no gold), com queda para o userLid.
     const player = (await getSenderPlayerId(socket, webMessage)) || userLid;
 
+    // Vara equipada (só onde o RPG está ligado) — define o bônus de ouro, a
+    // proteção contra azar e quantas pescarias/hora a pessoa tem direito.
+    const rod = isGroup && isActiveRpgGroup(remoteJid) ? equippedRod(remoteJid, player) : null;
+    const perks = fishingPerks(rod?.id ?? null);
+    const goldMult = perks.goldMult;
+
     // O limite vale só em grupo (onde existe rank); no pv é livre. Pescar é de
     // graça: é uma das portas de entrada pra começar a ganhar gold.
     if (isGroup) {
-      const { allowed, minutesLeft } = registerPlay(`${remoteJid}:${player}`);
+      const { allowed, minutesLeft } = registerPlay(`${remoteJid}:${player}`, perks.plays);
 
       if (!allowed) {
         throw new WarningError(
-          `🎣 Calma, pescador! Você já pescou ${PLAYS_PER_HOUR} vezes nesta última hora. Descanse a vara e volte em ${minutesLeft} min.`,
+          `🎣 Calma, pescador! Você já pescou ${perks.plays} vezes nesta última hora. Descanse a vara e volte em ${minutesLeft} min.`,
         );
       }
 
@@ -290,7 +314,8 @@ export default {
     // e o 🎣 já é uma vara com o peixe fisgado.
     await sendReact("🎣");
 
-    const result = drawCatch();
+    // Vara melhor corta o azar: menos chance de puxar nada ou tomar prejuízo.
+    const result = drawCatch(perks.safe);
     const mention = `@${onlyNumbers(userLid)}`;
 
     let visual;
@@ -319,11 +344,6 @@ export default {
       visual = result.flop;
       body = `${mention} jogou a vara e...\n\n${pick(result.phrases)}`;
     }
-
-    // Vara equipada (só onde o RPG está ligado) — define o bônus de ouro da pesca.
-    // Sem vara / fora do RPG: bônus base. Melhor a vara, maior o ganho.
-    const rod = isGroup && isActiveRpgGroup(remoteJid) ? equippedRod(remoteJid, player) : null;
-    const goldMult = fishingGoldMult(rod?.id ?? null);
 
     // Gold pela raridade do que veio (só em grupo, onde há economia).
     let goldEarned = 0;
@@ -368,7 +388,9 @@ export default {
     let rodLine = "";
     if (rod) {
       const bonusPct = Math.round((goldMult - 1) * 100);
-      rodLine = `🎣 Sua vara: ${rod.emoji} *${rod.name}* · +${bonusPct}% 🪙\n`;
+      const extras = [`+${bonusPct}% 🪙`, `${perks.plays}/h`];
+      if (perks.safe > 0) extras.push(`🛡️ -${Math.round(perks.safe * 100)}% azar`);
+      rodLine = `🎣 Sua vara: ${rod.emoji} *${rod.name}* · ${extras.join(" · ")}\n`;
     }
 
     await sendReply(

@@ -22,12 +22,16 @@ import {
   RAID_PASS_PRICE,
   RAID_SELF_PER_DAY,
   TREASURES,
+  PET_RPG,
+  petRpgReward,
   REVIVE_FREE_HP,
   REVIVE_FREE_MS,
   REVIVE_POTION_HP,
   clearPendingRaids,
   findHuntZone,
   fishingGoldMult,
+  fishingPerks,
+  ARMORS,
   joinRaid,
   startRaid,
   findWorkPlace,
@@ -860,5 +864,91 @@ describe("rpg: áreas de caça, chefes e lugares de trabalho", () => {
     assert.equal(result.outcome, "VICTORY");
     assert.equal(result.level, 3);
     assert.deepEqual(result.unlocked.zones.map((z) => z.id), ["caverna"]);
+  });
+});
+
+describe("rpg: equipamento e varas de alto nível", () => {
+  it("tem armas, armaduras e varas novas de nível 30, 35 e 40", () => {
+    assert.ok(WEAPONS.machado && WEAPONS.machado.level === 30);
+    assert.ok(WEAPONS.gladio && WEAPONS.gladio.level === 35);
+    assert.ok(WEAPONS.juizo && WEAPONS.juizo.level === 40);
+    assert.ok(ARMORS.egide && ARMORS.egide.level === 30);
+    assert.ok(ARMORS.colosso && ARMORS.colosso.level === 35);
+    assert.ok(ARMORS.celestial && ARMORS.celestial.level === 40);
+    assert.ok(RODS.abissal && RODS.abissal.level === 30);
+    assert.ok(RODS.divina && RODS.divina.level === 40);
+  });
+
+  it("a arma de nível 40 exige o nível e, com ele, equipa e soma ATK", () => {
+    ready(A, 40000);
+    hero(A, { level: 39 });
+    assert.equal(buy(G, A, "juizo", 1, T).outcome, "LOW_LEVEL");
+
+    hero(A, { level: 40 });
+    const bought = buy(G, A, "juizo", 1, T);
+    assert.equal(bought.outcome, "BOUGHT");
+    assert.equal(loadHero(G, A, T).weapon, "juizo");
+    assert.ok(statsOf(loadHero(G, A, T), T).atk >= 300);
+  });
+
+  it("as varas novas dão +120% e +150% de ouro e liberam mais pescarias/hora", () => {
+    assert.equal(fishingGoldMult("abissal"), 2.2);
+    assert.equal(fishingGoldMult("divina"), 2.5);
+    assert.deepEqual(fishingPerks("divina"), { safe: 0.9, plays: 20, goldMult: 2.5 });
+    assert.deepEqual(fishingPerks("abissal"), { safe: 0.75, plays: 18, goldMult: 2.2 });
+    // Sem vara: proteção zero, 10 pescarias/hora e ouro base.
+    assert.deepEqual(fishingPerks(null), { safe: 0, plays: NO_ROD.plays, goldMult: fishingGoldMult(null) });
+  });
+});
+
+describe("rpg: recompensa por cuidar do pet (pet ↔ RPG)", () => {
+  it("quem não joga RPG não ganha recompensa (null)", () => {
+    ready(A); // tem pet e gold, mas sem ficha de herói
+    assert.equal(petRpgReward(G, A, "brincar", 1, T), null);
+  });
+
+  it("quem joga RPG ganha XP no herói e um ouro extra", () => {
+    ready(A);
+    hero(A);
+    setRandom(() => 0); // randInt pega o mínimo
+    const before = getGold(G, A);
+    const reward = petRpgReward(G, A, "brincar", 1, T);
+    assert.equal(reward.xp, PET_RPG.xpMin);
+    assert.equal(reward.bonusGold, PET_RPG.goldMin);
+    assert.equal(reward.total, before + PET_RPG.goldMin);
+    assert.equal(loadHero(G, A, T).xp, PET_RPG.xpMin);
+    assert.equal(reward.treasure, null);
+    assert.equal(reward.item, null);
+  });
+
+  it("passear pode achar um tesouro raro (1k+) na sorte", () => {
+    ready(A);
+    hero(A);
+    setRandom(() => 0); // força a chance e o 1º do pool (coroa)
+    const reward = petRpgReward(G, A, "passear", 1, T);
+    assert.ok(reward.treasure);
+    assert.equal(reward.treasure.id, "coroa");
+    assert.ok(reward.treasure.sell >= 1000);
+    assert.equal(loadHero(G, A, T).tesouros.coroa, 1);
+  });
+
+  it("comer pode trazer um item bom na sorte", () => {
+    ready(A);
+    hero(A);
+    setRandom(() => 0); // força a chance e o 1º do pool (poção)
+    const reward = petRpgReward(G, A, "comer", 1, T);
+    assert.ok(reward.item);
+    assert.equal(reward.item.id, "pocao");
+    assert.equal(loadHero(G, A, T).inventory.pocao, 1);
+  });
+
+  it("sem sorte, cuidar do pet dá XP/ouro mas nada de tesouro nem item", () => {
+    ready(A);
+    hero(A);
+    setRandom(() => 0.99); // nunca passa na chance de tesouro/item
+    const passeio = petRpgReward(G, A, "passear", 1, T);
+    assert.equal(passeio.treasure, null);
+    const comida = petRpgReward(G, A, "comer", 1, T);
+    assert.equal(comida.item, null);
   });
 });

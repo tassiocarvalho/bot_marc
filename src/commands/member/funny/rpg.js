@@ -261,7 +261,11 @@ function helpShop(p) {
     `${RAID_PASS.emoji} *${RAID_PASS.name}* — ${fmt(RAID_PASS.price)} 🪙 · ${RAID_PASS.text}`,
   ].join("\n");
   const rods = Object.values(RODS)
-    .map((r) => `${r.emoji} *${r.name}* — Nv${r.level} · ${fmt(r.price)} 🪙 · ${pct(r.chance)} de tesouro`)
+    .map((r) => {
+      const bonus = `+${Math.round((fishingGoldMult(r.id) - 1) * 100)}% 🪙`;
+      const safe = r.safe ? ` · 🛡️ -${Math.round(r.safe * 100)}% azar` : "";
+      return `${r.emoji} *${r.name}* — Nv${r.level} · ${fmt(r.price)} 🪙 · ${pct(r.chance)} de tesouro · ${bonus} · ${r.plays || 10}/h${safe}`;
+    })
     .join("\n");
 
   return `🏪 *LOJA DO RPG*
@@ -305,6 +309,12 @@ O pet que você adotou no *${p}pet* é seu parceiro de batalha!
 Se ele estiver com fome, cansado, sujo ou triste, o bônus cai pela metade.
 Cuide dele: *${p}pet comer*, *${p}pet brincar*, *${p}pet banho*...
 
+🎁 *Cuidar do pet dá XP e ouro no RPG!*
+Cada cuidado que rende pontos no *${p}pet* também te dá *XP* e um *ouro extra* no herói.
+• 🌳 *${p}pet passear* — seu pet pode achar um *tesouro raro* (coroa, tridente, leviatã, baú do Kraken: 1k+ de venda)
+• 🍗 *${p}pet comer* — seu pet pode trazer um *item bom* (poção, elixir, pergaminho de XP)
+São *chances* — depende da sorte. Só vale pra quem joga RPG neste grupo.
+
 💤 *Sono reparador*
 Pôr o pet pra dormir (*${p}pet dormir*) *não* tira bônus nenhum.
 E enquanto ele dorme, seu ❤️ HP volta *2× mais rápido*. Boa hora pra se recuperar de um duelo!
@@ -346,7 +356,10 @@ function helpFishing(p) {
   };
   const goldBonus = (rodId) => `+${Math.round((fishingGoldMult(rodId) - 1) * 100)}% 🪙`;
   const rods = Object.values(RODS)
-    .map((r) => `${r.emoji} *${r.name}* · Nv${r.level} · ${fmt(r.price)} 🪙 · ${goldBonus(r.id)}\n   ${odds(r.id)}`)
+    .map((r) => {
+      const perks = `${r.plays || 10}/h${r.safe ? ` · 🛡️ -${Math.round(r.safe * 100)}% azar` : ""}`;
+      return `${r.emoji} *${r.name}* · Nv${r.level} · ${fmt(r.price)} 🪙 · ${goldBonus(r.id)} · ${perks}\n   ${odds(r.id)}`;
+    })
     .join("\n");
   const treasures = Object.keys(RARITIES)
     .map((rarity) => {
@@ -359,9 +372,10 @@ function helpFishing(p) {
 
   return `🎣 *PESCA DE TESOUROS*
 Quem joga RPG pode fisgar um *tesouro* junto com o peixe no *${p}peixe*!
-A vara ainda *turbina o ouro* da pescaria: quanto melhor, mais gold. 🪙
+A vara ainda *turbina o ouro* da pescaria: quanto melhor, mais gold 🪙, mais
+pescarias por hora e *menos azar* (difícil puxar nada ou tomar prejuízo).
 
-🎣 *Varas* (*${p}r comprar mitica*) — chance de tesouro + bônus de ouro:
+🎣 *Varas* (*${p}r comprar mitica*) — tesouro · ouro · pescarias/h · anti-azar:
 🚫 *Sem vara* · ${odds(null)} · ${goldBonus(null)}
 ${rods}
 
