@@ -33,6 +33,8 @@ import {
   NOVICE_MAX_LEVEL,
   PVE_GOLD_CAP,
   RAID_ENERGY_COST,
+  RAID_PASS,
+  RAID_PASS_PRICE,
   RAID_SELF_PER_DAY,
   REVIVE_FREE_HP,
   REVIVE_FREE_MS,
@@ -233,10 +235,16 @@ Cada área tem um *chefe de raid*: o chefe da área, MUITO mais forte. Dá *XP e
 • Vitória: *${5}× o XP* do chefe normal, gold e *baú garantido* pra cada um 🎁
 • Derrota: ninguém leva nada e quem cair pode *morrer* — reviva com 💗
 
-🛑 *Limite:* ${RAID_SELF_PER_DAY} raids *próprias* por dia (sozinho ou abrindo convite).
+🛑 *Limite:* ${RAID_SELF_PER_DAY} raids *próprias grátis* por dia (sozinho ou abrindo convite).
 • Só conta quando a *batalha acontece* (vitória, derrota ou morte) — convite que expira não conta.
 • *Ser convidado por alguém não gasta* o seu limite: dá pra ajudar os parças à vontade.
-• Reseta à meia-noite de Brasília 🌙
+• As grátis resetam à meia-noite de Brasília 🌙
+
+🎟️ *Passe de Raid* (estilo Pokémon GO)
+• Acabaram as ${RAID_SELF_PER_DAY} grátis? Compre passes e continue encarando chefes!
+• *${p}r comprar passe* — 1 passe por ${fmt(RAID_PASS_PRICE)} gold · *${p}r comprar passe 5* pra levar 5
+• Cada passe = *1 ataque de chefe a mais*. Fica guardado e *não expira*
+• As grátis sempre vêm primeiro; os passes só são gastos depois delas
 
 📜 Chefes de cada área: *${p}r lugares*`;
 }
@@ -248,9 +256,10 @@ function helpShop(p) {
   const armors = Object.values(ARMORS)
     .map((a) => `${a.emoji} *${a.name}* — Nv${a.level} · ${fmt(a.price)} 🪙 · +${a.def} DEF${a.hp ? ` · +${a.hp} HP` : ""}${a.critResist ? " · anti-crítico" : ""}`)
     .join("\n");
-  const items = Object.values(ITEMS)
-    .map((i) => `${i.emoji} *${i.name}* — ${fmt(i.price)} 🪙 · ${i.text}`)
-    .join("\n");
+  const items = [
+    ...Object.values(ITEMS).map((i) => `${i.emoji} *${i.name}* — ${fmt(i.price)} 🪙 · ${i.text}`),
+    `${RAID_PASS.emoji} *${RAID_PASS.name}* — ${fmt(RAID_PASS.price)} 🪙 · ${RAID_PASS.text}`,
+  ].join("\n");
   const rods = Object.values(RODS)
     .map((r) => `${r.emoji} *${r.name}* — Nv${r.level} · ${fmt(r.price)} 🪙 · ${pct(r.chance)} de tesouro`)
     .join("\n");
@@ -274,6 +283,7 @@ ${rods}
 🛒 *Como comprar*
 • *${p}r comprar espada* — compra e já equipa
 • *${p}r comprar pocao 3* — itens em quantidade (até 20)
+• *${p}r comprar passe 5* — passes de raid (ataque de chefe extra; veja *${p}r ajuda raid*)
 • *${p}r equipar adaga* — volta para um equipamento que você já tem
 • *${p}r usar cura 3* — usa em quantidade; cura e energia param quando enchem e *guardam o resto*
 • *${p}r vender perola* · *${p}r vender tudo* — vende tesouros da pesca
@@ -341,7 +351,7 @@ function helpFishing(p) {
   const treasures = Object.keys(RARITIES)
     .map((rarity) => {
       const list = Object.values(SELLABLES).filter((t) => t.rarity === rarity);
-      const usable = { incomum: "🧪 Poção de Cura", raro: "⚗️ Poção Maior, 🔥 Elixir", epico: "📜 Pergaminho" }[rarity];
+      const usable = { comum: "🧪 Poção de Cura", incomum: "🧪 Poção de Cura", raro: "⚗️ Poção Maior, 🔥 Elixir", epico: "📜 Pergaminho", lendario: "📕 Pergaminho Épico" }[rarity];
       const sellText = list.map((t) => `${t.emoji} ${t.name} (${fmt(t.sell)})`).join(", ");
       return `${RARITIES[rarity].emoji} *${RARITIES[rarity].label}:* ${sellText}${usable ? ` · ${usable}` : ""}`;
     })
@@ -549,7 +559,7 @@ ${petBlock}
 ${DIV}
 🗺️ Caça: _${zoneOf(hero)}_
 💼 Trabalho: _${placeOf(hero)}_
-⚔️ Duelo: ${ready(cds.atacar)}${buffBlock}${alertBlock}`;
+⚔️ Duelo: ${ready(cds.atacar)}${hero.raidPasses ? `\n🎟️ Passes de raid: *${fmt(hero.raidPasses)}*` : ""}${buffBlock}${alertBlock}`;
 }
 
 function shopText(category, hero, p) {
@@ -563,8 +573,11 @@ function shopText(category, hero, p) {
     `🗡️ *ARMAS*\n${Object.values(WEAPONS).map((w) => line(w, "armas", `+${w.atk} ATK`)).join("\n")}`;
   const armors = () =>
     `🛡️ *ARMADURAS*\n${Object.values(ARMORS).map((a) => line(a, "armaduras", `+${a.def} DEF${a.hp ? ` +${a.hp} HP` : ""}`)).join("\n")}`;
-  const items = () =>
-    `🧪 *ITENS*\n${Object.values(ITEMS).map((i) => `🛒 ${i.emoji} *${i.name}* · ${fmt(i.price)} 🪙 · ${i.text}`).join("\n")}`;
+  const items = () => {
+    const list = Object.values(ITEMS).map((i) => `🛒 ${i.emoji} *${i.name}* · ${fmt(i.price)} 🪙 · ${i.text}`);
+    list.push(`🛒 ${RAID_PASS.emoji} *${RAID_PASS.name}* · ${fmt(RAID_PASS.price)} 🪙 · ${RAID_PASS.text}`);
+    return `🧪 *ITENS*\n${list.join("\n")}`;
+  };
   const rods = () =>
     `🎣 *VARAS DE PESCA*\n${Object.values(RODS).map((r) => line(r, "varas", `${pct(r.chance)} de tesouro`)).join("\n")}`;
 
@@ -598,19 +611,24 @@ ${block("🗡️", "Armas", weapons, "nenhuma arma")}
 ${block("🛡️", "Armaduras", armors, "nenhuma armadura")}
 ${block("🎣", "Varas", rods, "nenhuma vara")}
 ${block("🧪", "Itens", items, "nenhum item")}
-${block("💎", treasureTitle, treasures, "nenhum tesouro")}
+${block("💎", treasureTitle, treasures, "nenhum tesouro")}${hero.raidPasses ? `\n🎟️ *Passes de raid:* ${fmt(hero.raidPasses)} _(ataque de chefe extra)_` : ""}
 ${DIV}
 💡 *${p}r usar pocao* · *${p}r equipar <nome>* · *${p}r vender tudo*`;
 }
 
 /** Rodapé com as raids próprias usadas hoje (só o anfitrião/solo gasta). */
-function raidTally(result) {
+function raidTally(result, p) {
   if (typeof result.raidsUsed !== "number") return "";
   const host = result.solo ? "Você" : `O anfitrião (${at(result.heroes[0].id)})`;
+  const passes = result.passesLeft || 0;
   if (result.raidsUsed >= result.raidsMax) {
-    return `\n\n🛑 ${host} atingiu o limite de *${result.raidsMax} raids* de hoje. Só entrando em raids *por convite* agora (reseta à meia-noite 🌙).`;
+    if (passes > 0) {
+      return `\n\n🎟️ ${host} já usou as *${result.raidsMax} raids grátis* de hoje — agora no modo passe: *${passes} passe(s)* restante(s).`;
+    }
+    return `\n\n🛑 ${host} esgotou as *${result.raidsMax} raids grátis* de hoje e ficou sem passes. Compre mais em *${p}r comprar passe* ou entre *por convite* (as grátis resetam à meia-noite 🌙).`;
   }
-  return `\n\n🐉 Raids próprias de hoje: *${result.raidsUsed}/${result.raidsMax}* (ser convidado não conta).`;
+  const passLine = passes > 0 ? ` · 🎟️ ${passes} passe(s) guardado(s)` : "";
+  return `\n\n🐉 Raids grátis de hoje: *${result.raidsUsed}/${result.raidsMax}*${passLine} (ser convidado não conta).`;
 }
 
 /** Texto do resultado de uma raid de chefe (1 ou 2 heróis). */
@@ -632,7 +650,7 @@ function raidResultText(result, p) {
       const lvl = levelUpLine(h.levelsUp, h.level, h.unlocked, p);
       if (lvl) lines.push(lvl.replace(/^\n/, ""));
     }
-    return lines.join("\n") + raidTally(result);
+    return lines.join("\n") + raidTally(result, p);
   }
 
   // DERROTA
@@ -652,7 +670,7 @@ function raidResultText(result, p) {
   } else {
     lines.push(`\n💡 Tentem de novo com 🩸 *${p}r usar berserk*, 🔥 elixir e equipamento melhor na *${p}r loja*!`);
   }
-  return lines.join("\n") + raidTally(result);
+  return lines.join("\n") + raidTally(result, p);
 }
 
 // ───────────────────────── COMANDO ─────────────────────────
@@ -1010,7 +1028,7 @@ ${goldLine}
             case "NOT_INVITED":
               throw new WarningError(`✋ Essa raid foi aberta para outra pessoa. Peça pra ${at(result.hostId)} te convidar, ou abra a sua: *${p}r boss <área> @amigo*`);
             case "HOST_DONE":
-              throw new WarningError(`⌛ Essa raid caiu: ${at(result.hostId)} já atingiu o limite de ${RAID_SELF_PER_DAY} raids próprias de hoje. Abra a sua: *${p}r boss <área> @amigo*`);
+              throw new WarningError(`⌛ Essa raid caiu: ${at(result.hostId)} ficou sem raids (as ${RAID_SELF_PER_DAY} grátis e os passes). Abra a sua: *${p}r boss <área> @amigo*`);
             case "NOT_ELIGIBLE":
               return sendReply(requirementsText(result), [playerId]);
             case "DEAD":
@@ -1038,7 +1056,7 @@ ${goldLine}
           case "NOT_ELIGIBLE":
             return sendReply(requirementsText(result), [playerId]);
           case "RAID_LIMIT":
-            throw new WarningError(`🛑 Você já fez suas *${result.max} raids* de hoje (sozinho ou abrindo convite)! Só dá pra entrar em raids pra onde *te convidarem* agora. Reseta à meia-noite. 🌙`);
+            throw new WarningError(`🛑 Você já usou suas *${result.max} raids grátis* de hoje (sozinho ou abrindo convite) e está *sem passes*!\n🎟️ Compre mais ataques de chefe: *${p}r comprar passe* (${fmt(RAID_PASS_PRICE)} gold cada, pode comprar vários: *${p}r comprar passe 3*).\n🤝 Ou entre em raids pra onde *te convidarem* (não gasta nada). As grátis resetam à meia-noite 🌙.`);
           case "DEAD":
             throw new WarningError(`💀 Seu pet está *morto* e não pode encarar o chefe! Reviva com *${p}r usar reviver* 💗 ou espere *${formatWait(result.reviveMs)}*.`);
           case "UNKNOWN_ZONE":
@@ -1094,15 +1112,17 @@ ${goldLine}
             throw new WarningError(`💸 Falta gold! Custa *${fmt(result.price)}* e você tem *${fmt(result.have)}*.\n💡 Ganhe com *${p}r cacar* e *${p}r trabalhar*`);
           default: {
             const what =
-              result.kind === "item"
+              result.kind === "item" || result.kind === "passe"
                 ? `${result.qty}× ${result.item.emoji} *${result.item.name}*`
                 : `${result.item.emoji} *${result.item.name}* (já equipada)`;
             const next =
-              result.kind === "item"
-                ? `\n💡 Use com *${p}r usar ${result.item.id}*`
-                : result.kind === "vara"
-                  ? `\n🎣 Agora pesque com *${p}peixe* e veja o que vem! Chances: *${p}r ajuda pesca*`
-                  : "";
+              result.kind === "passe"
+                ? `\n🎟️ Agora você tem *${result.passes} passe(s)* — cada um vale 1 ataque de chefe além dos ${RAID_SELF_PER_DAY} grátis do dia. Encare com *${p}r boss <área>*`
+                : result.kind === "item"
+                  ? `\n💡 Use com *${p}r usar ${result.item.id}*`
+                  : result.kind === "vara"
+                    ? `\n🎣 Agora pesque com *${p}peixe* e veja o que vem! Chances: *${p}r ajuda pesca*`
+                    : "";
             return sendReply(`🛍️ ${at(playerId)} comprou ${what} por *${fmt(result.price)} gold*.\n🪙 Saldo: ${fmt(result.total)}${next}`, [playerId]);
           }
         }

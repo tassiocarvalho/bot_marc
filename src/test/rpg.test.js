@@ -18,6 +18,10 @@ import {
   EPIC_WISDOM_XP_MULT,
   RAID_INVITE_MS,
   RAID_XP_MULT,
+  RAID_PASS,
+  RAID_PASS_PRICE,
+  RAID_SELF_PER_DAY,
+  TREASURES,
   REVIVE_FREE_HP,
   REVIVE_FREE_MS,
   REVIVE_POTION_HP,
@@ -624,6 +628,48 @@ describe("rpg: raid de chefe (co-op)", () => {
     joinRaid(G, B, T + RAID_INVITE_MS + 1); // expirou, ninguém lutou
     assert.equal(loadHero(G, A, T).daily?.raids || 0, 0); // nada foi gasto
   });
+
+  it("passe de raid: comprado deixa atacar além das 5 grátis e é consumido", () => {
+    ready(A);
+    addGold(G, A, 5000);
+    hero(A, { ...strong, energy: 100, energyAt: T, hp: 9999, hpAt: T });
+
+    // compra 2 passes na loja
+    const bought = buy(G, A, "passe", 2, T);
+    assert.equal(bought.outcome, "BOUGHT");
+    assert.equal(bought.kind, "passe");
+    assert.equal(bought.passes, 2);
+    assert.equal(bought.price, RAID_PASS_PRICE * 2);
+    assert.equal(loadHero(G, A, T).raidPasses, 2);
+
+    // gasta as 5 grátis — passes ficam intactos (hero() não mexe em raidPasses)
+    for (let i = 1; i <= RAID_SELF_PER_DAY; i++) {
+      hero(A, { energy: 100, energyAt: T, hp: 9999, hpAt: T });
+      const r = startRaid(G, A, T, "floresta");
+      assert.ok(["VICTORY", "DEFEAT"].includes(r.outcome));
+    }
+    assert.equal(loadHero(G, A, T).daily.raids, RAID_SELF_PER_DAY);
+    assert.equal(loadHero(G, A, T).raidPasses, 2);
+
+    // a 6ª usa um passe (as grátis não passam de 5)
+    hero(A, { energy: 100, energyAt: T, hp: 9999, hpAt: T });
+    const sixth = startRaid(G, A, T, "floresta");
+    assert.ok(["VICTORY", "DEFEAT"].includes(sixth.outcome));
+    assert.equal(sixth.raidsUsed, RAID_SELF_PER_DAY); // grátis travadas em 5
+    assert.equal(sixth.passesLeft, 1);
+    assert.equal(loadHero(G, A, T).raidPasses, 1);
+
+    // a 7ª gasta o último passe
+    hero(A, { energy: 100, energyAt: T, hp: 9999, hpAt: T });
+    startRaid(G, A, T, "floresta");
+    assert.equal(loadHero(G, A, T).raidPasses, 0);
+
+    // a 8ª é bloqueada: sem grátis e sem passe
+    hero(A, { energy: 100, energyAt: T, hp: 9999, hpAt: T });
+    const blocked = startRaid(G, A, T, "floresta");
+    assert.equal(blocked.outcome, "RAID_LIMIT");
+    assert.equal(blocked.passes, 0);
+  });
 });
 
 describe("rpg: pesca de tesouros", () => {
@@ -654,6 +700,31 @@ describe("rpg: pesca de tesouros", () => {
     assert.equal(getGold(G, A), before + treasure.sell);
     assert.equal(sell(G, A, "tudo", 1, T).outcome, "NOTHING");
     assert.equal(sell(G, A, "adaga", 1, T).outcome, "NOT_SELLABLE");
+  });
+
+  it("dá pra pescar poção de cura já num tesouro comum", () => {
+    ready(A);
+    hero(A);
+    // sequência: passa no sorteio de "veio tesouro?", cai em comum e, dentro
+    // do comum, o sorteio ponderado mira na cura (último peso do grupo).
+    const seq = [0.01, 0.1, 0.95];
+    let i = 0;
+    setRandom(() => seq[i++ % seq.length]);
+    const t = rollFishingTreasure(G, A, T);
+    assert.ok(t);
+    assert.equal(t.rarity, "comum");
+    assert.equal(t.usable, true); // é a cura, não uma bugiganga
+    assert.equal(loadHero(G, A, T).inventory.pocao, 1);
+  });
+
+  it("bugigangas de revenda valem bem mais (revender compensa)", () => {
+    // cura disponível já no comum (mais fácil de vir cura)
+    const comuns = Object.values(TREASURES).filter((t) => t.rarity === "comum");
+    assert.ok(comuns.some((t) => t.item === "pocao"));
+    // preços de revenda subiram bastante (chega em 500~2500 nos melhores)
+    assert.ok(TREASURES.concha.sell >= 40);
+    assert.ok(TREASURES.coroa.sell >= 500);
+    assert.ok(TREASURES.kraken.sell >= 1000);
   });
 
   it("bônus de ouro da pesca sobe com a vara (sem vara +20%, até +40%)", () => {

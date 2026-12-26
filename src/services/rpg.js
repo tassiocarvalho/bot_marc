@@ -152,14 +152,14 @@ export const JOIN_MIN_GOLD = 300;
  * `luck` multiplica o peso das raridades raro, épico e lendário.
  */
 export const RODS = {
-  bambu: { id: "bambu", name: "Vara de Bambu", emoji: "🎋", level: 1, price: 200, chance: 0.06, luck: 1.3 },
-  carbono: { id: "carbono", name: "Vara de Carbono", emoji: "🎣", level: 5, price: 800, chance: 0.09, luck: 1.8 },
-  mitica: { id: "mitica", name: "Vara Mítica", emoji: "🔱", level: 12, price: 3000, chance: 0.12, luck: 2.5 },
-  lendaria: { id: "lendaria", name: "Vara Lendária", emoji: "🌟", level: 20, price: 7000, chance: 0.15, luck: 3.5 },
+  bambu: { id: "bambu", name: "Vara de Bambu", emoji: "🎋", level: 1, price: 200, chance: 0.12, luck: 1.3 },
+  carbono: { id: "carbono", name: "Vara de Carbono", emoji: "🎣", level: 5, price: 800, chance: 0.18, luck: 1.8 },
+  mitica: { id: "mitica", name: "Vara Mítica", emoji: "🔱", level: 12, price: 3000, chance: 0.24, luck: 2.5 },
+  lendaria: { id: "lendaria", name: "Vara Lendária", emoji: "🌟", level: 20, price: 7000, chance: 0.3, luck: 3.5 },
 };
 
 /** Sem vara: chance pequena e sorte normal. */
-export const NO_ROD = { chance: 0.03, luck: 1 };
+export const NO_ROD = { chance: 0.06, luck: 1 };
 
 /**
  * Bônus de OURO da pesca (/peixe) conforme a vara equipada. Multiplica só o
@@ -181,24 +181,33 @@ export const RARITIES = {
 };
 
 /**
- * Tesouros do rio. Os com `sell` são vendidos na loja (/r vender); os com
- * `item` viram um item usável do RPG (poção, elixir, pergaminho).
+ * Tesouros do rio. Os com `sell` são bugigangas de revenda (/r vender); os com
+ * `item` viram um item usável do RPG (poção, elixir, pergaminho). O `weight`
+ * decide o quão provável é cada um DENTRO da sua raridade (padrão 1): itens úteis
+ * (cura, mágicos) pesam mais pra virem mais; bugigangas valem mais gold na venda.
  */
 export const TREASURES = {
-  concha: { id: "concha", name: "Concha Brilhante", emoji: "🐚", rarity: "comum", sell: 8 },
-  escama: { id: "escama", name: "Escama Prateada", emoji: "🪙", rarity: "comum", sell: 10 },
-  garrafa: { id: "garrafa", name: "Garrafa com Mensagem", emoji: "🍾", rarity: "comum", sell: 6 },
-  perola: { id: "perola", name: "Pérola", emoji: "⚪", rarity: "incomum", sell: 30 },
-  ancora: { id: "ancora", name: "Âncora Antiga", emoji: "⚓", rarity: "incomum", sell: 35 },
-  pocao: { id: "pocao", rarity: "incomum", item: "pocao" },
-  bussola: { id: "bussola", name: "Bússola do Capitão", emoji: "🧭", rarity: "raro", sell: 90 },
-  pocaomaior: { id: "pocaomaior", rarity: "raro", item: "pocaomaior" },
-  elixir: { id: "elixir", rarity: "raro", item: "elixir" },
-  coroa: { id: "coroa", name: "Coroa Afundada", emoji: "👑", rarity: "epico", sell: 250 },
-  tridente: { id: "tridente", name: "Tridente Quebrado", emoji: "🔱", rarity: "epico", sell: 300 },
-  pergaminho: { id: "pergaminho", rarity: "epico", item: "pergaminho" },
-  leviata: { id: "leviata", name: "Escama de Leviatã", emoji: "🐉", rarity: "lendario", sell: 800 },
-  kraken: { id: "kraken", name: "Baú do Kraken", emoji: "🧰", rarity: "lendario", sell: 1000 },
+  // ── Comuns: bugigangas baratas + boa chance de uma cura simples. ──
+  concha: { id: "concha", name: "Concha Brilhante", emoji: "🐚", rarity: "comum", sell: 40, weight: 3 },
+  escama: { id: "escama", name: "Escama Prateada", emoji: "🪙", rarity: "comum", sell: 55, weight: 3 },
+  garrafa: { id: "garrafa", name: "Garrafa com Mensagem", emoji: "🍾", rarity: "comum", sell: 35, weight: 3 },
+  curacomum: { id: "curacomum", rarity: "comum", item: "pocao", weight: 5 },
+  // ── Incomuns ──
+  perola: { id: "perola", name: "Pérola", emoji: "⚪", rarity: "incomum", sell: 150, weight: 2 },
+  ancora: { id: "ancora", name: "Âncora Antiga", emoji: "⚓", rarity: "incomum", sell: 180, weight: 2 },
+  pocao: { id: "pocao", rarity: "incomum", item: "pocao", weight: 5 },
+  // ── Raros: itens mágicos mais prováveis (poção maior e elixir). ──
+  bussola: { id: "bussola", name: "Bússola do Capitão", emoji: "🧭", rarity: "raro", sell: 400, weight: 2 },
+  pocaomaior: { id: "pocaomaior", rarity: "raro", item: "pocaomaior", weight: 4 },
+  elixir: { id: "elixir", rarity: "raro", item: "elixir", weight: 4 },
+  // ── Épicos: bugigangas valiosas + pergaminho de XP. ──
+  coroa: { id: "coroa", name: "Coroa Afundada", emoji: "👑", rarity: "epico", sell: 750, weight: 2 },
+  tridente: { id: "tridente", name: "Tridente Quebrado", emoji: "🔱", rarity: "epico", sell: 900, weight: 2 },
+  pergaminho: { id: "pergaminho", rarity: "epico", item: "pergaminho", weight: 4 },
+  // ── Lendários: revenda altíssima + raríssimo pergaminho épico (+100% XP). ──
+  leviata: { id: "leviata", name: "Escama de Leviatã", emoji: "🐉", rarity: "lendario", sell: 1500, weight: 3 },
+  kraken: { id: "kraken", name: "Baú do Kraken", emoji: "🧰", rarity: "lendario", sell: 2500, weight: 3 },
+  pergaminhoepico: { id: "pergaminhoepico", rarity: "lendario", item: "pergaminhoepico", weight: 2 },
 };
 
 /** Só os tesouros de venda (os outros já são itens do catálogo). */
@@ -227,6 +236,7 @@ const ALIASES = {
   berserk: "berserk", tonico: "berserk", tonicodeguerra: "berserk", guerra: "berserk", raiva: "berserk", forcaraid: "berserk",
   pergaminho: "pergaminho", sabedoria: "pergaminho", pergaminhodesabedoria: "pergaminho",
   pergaminhoepico: "pergaminhoepico", epico: "pergaminhoepico", pergaminhoepicodexp: "pergaminhoepico", sabedoriaepica: "pergaminhoepico", epic: "pergaminhoepico",
+  passe: "passe", passederaid: "passe", passederaide: "passe", passedeboss: "passe", passeboss: "passe", passedechefe: "passe", passechefe: "passe", passes: "passe", passeraid: "passe", raidpass: "passe", bilhete: "passe",
   bambu: "bambu", varadebambu: "bambu", varabambu: "bambu", vara: "bambu",
   carbono: "carbono", varadecarbono: "carbono", varacarbono: "carbono",
   mitica: "mitica", varamitica: "mitica",
@@ -480,6 +490,17 @@ const randInt = (min, max) => min + Math.floor(random() * (max - min + 1));
 const randRange = (min, max) => min + random() * (max - min);
 const pick = (list) => list[Math.floor(random() * list.length)];
 
+/** Sorteio ponderado: cada item vale `weight` (padrão 1). Favorece os de peso maior. */
+function weightedPick(list) {
+  const total = list.reduce((sum, item) => sum + (item.weight || 1), 0);
+  let roll = random() * total;
+  for (const item of list) {
+    roll -= item.weight || 1;
+    if (roll < 0) return item;
+  }
+  return list[list.length - 1];
+}
+
 const dayKey = (now) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(now));
 
@@ -496,6 +517,7 @@ export function normalizeName(text) {
 export function findCatalogItem(text) {
   const id = ALIASES[normalizeName(text)];
   if (!id) return null;
+  if (id === RAID_PASS.id) return { kind: "passe", item: RAID_PASS };
   if (WEAPONS[id]) return { kind: "arma", item: WEAPONS[id] };
   if (ARMORS[id]) return { kind: "armadura", item: ARMORS[id] };
   if (RODS[id]) return { kind: "vara", item: RODS[id] };
@@ -556,6 +578,7 @@ function freshHero(groupId, playerId, now) {
     novato: true,
     pvp: { vitorias: 0, derrotas: 0 },
     cacadas: 0,
+    raidPasses: 0,
     stickerAt: 0,
     createdAt: now,
   };
@@ -584,6 +607,7 @@ function migrate(hero) {
   hero.cooldowns ??= {};
   hero.attackLog ??= [];
   hero.pvp ??= { vitorias: 0, derrotas: 0 };
+  if (typeof hero.raidPasses !== "number") hero.raidPasses = 0;
   return hero;
 }
 
@@ -1087,7 +1111,18 @@ export const RAID_BOSS_POWER_MULT = 1.4; // ATK/DEF a mais
 export const RAID_XP_MULT = 5; // vs o chefe normal da caçada
 export const RAID_GOLD_MULT = 3;
 export const RAID_DEATH_ON_DEFEAT_CHANCE = 0.4; // derrota na raid mata mais que a caça comum
-export const RAID_SELF_PER_DAY = 5; // raids PRÓPRIAS por dia (solo + como anfitrião). Ser convidado não conta.
+export const RAID_SELF_PER_DAY = 5; // raids PRÓPRIAS GRÁTIS por dia (solo + como anfitrião). Ser convidado não conta.
+export const RAID_PASS_PRICE = 500; // preço de 1 passe de raid extra (além dos grátis do dia)
+export const RAID_PASS_MAX_BUY = 20; // quantos passes dá pra comprar de uma vez
+
+/** Passe de raid: ataque extra de chefe além dos grátis do dia (estilo Pokémon GO). */
+export const RAID_PASS = {
+  id: "passe",
+  name: "Passe de Raid",
+  emoji: "🎟️",
+  price: RAID_PASS_PRICE,
+  text: `1 ataque de chefe a mais, além dos ${RAID_SELF_PER_DAY} grátis do dia (não expira)`,
+};
 
 const pendingRaids = new Map(); // groupId -> { zoneId, hostId, invitedId, createdAt, expiresAt }
 
@@ -1121,10 +1156,21 @@ function pickRaidZone(hero, zoneText) {
   return { zone };
 }
 
-/** Raids PRÓPRIAS (solo/anfitrião) já feitas hoje — ser convidado não entra aqui. */
+/** Raids PRÓPRIAS GRÁTIS (solo/anfitrião) já feitas hoje — ser convidado não entra aqui. */
 function raidsToday(hero, now) {
   if (!hero.daily || hero.daily.day !== dayKey(now)) return 0;
   return hero.daily.raids || 0;
+}
+
+/**
+ * Quantas raids próprias o herói ainda pode iniciar agora: as grátis que sobraram
+ * do dia + os passes comprados na loja. Primeiro gasta as grátis, depois os passes.
+ */
+function raidAllowance(hero, now) {
+  const used = raidsToday(hero, now);
+  const freeLeft = Math.max(0, RAID_SELF_PER_DAY - used);
+  const passes = hero.raidPasses || 0;
+  return { used, freeLeft, passes, canRaid: freeLeft > 0 || passes > 0 };
 }
 
 /** O herói está pronto pra uma raid agora? (vivo, com HP e energia) */
@@ -1161,9 +1207,10 @@ export function startRaid(groupId, hostId, now = Date.now(), zoneText = "", invi
   if (notReady) return notReady;
 
   // Limite de raids próprias por dia (solo + como anfitrião). Ser convidado não conta.
-  const used = raidsToday(hero, now);
-  if (used >= RAID_SELF_PER_DAY) {
-    return { outcome: "RAID_LIMIT", used, max: RAID_SELF_PER_DAY };
+  // Acabaram as grátis? Ainda dá pra ir com um passe de raid comprado na loja.
+  const allow = raidAllowance(hero, now);
+  if (!allow.canRaid) {
+    return { outcome: "RAID_LIMIT", used: allow.used, max: RAID_SELF_PER_DAY, passes: allow.passes };
   }
 
   if (invitedId && invitedId !== hostId) {
@@ -1191,7 +1238,7 @@ export function joinRaid(groupId, joinerId, now = Date.now()) {
 
   // O anfitrião pode ter batido o limite depois de abrir o convite: anula.
   const host = loadHero(groupId, raid.hostId, now);
-  if (host && raidsToday(host, now) >= RAID_SELF_PER_DAY) {
+  if (host && !raidAllowance(host, now).canRaid) {
     pendingRaids.delete(groupId);
     return { outcome: "HOST_DONE", hostId: raid.hostId };
   }
@@ -1243,12 +1290,24 @@ function resolveRaid(groupId, heroIds, zone, now) {
   const heroes = parts.map((p, index) => {
     p.hero.hp = Math.max(0, p.hp);
     p.hero.hpAt = now;
-    // Só o iniciador (anfitrião/solo) gasta uma das raids do dia — o convidado não.
+    // Só o iniciador (anfitrião/solo) gasta uma raid — o convidado não.
+    // Primeiro gasta as grátis do dia; esgotadas, consome um passe comprado.
     if (index === 0) {
       const d = ensureDaily(p.hero, now);
-      d.raids = (d.raids || 0) + 1;
+      if ((d.raids || 0) < RAID_SELF_PER_DAY) {
+        d.raids = (d.raids || 0) + 1;
+      } else {
+        p.hero.raidPasses = Math.max(0, (p.hero.raidPasses || 0) - 1);
+      }
     }
-    const out = { id: p.id, maxHp: p.stats.maxHp, energy: Math.floor(p.hero.energy), maxEnergy: maxEnergyOf(p.hero), raidsUsed: index === 0 ? p.hero.daily.raids : undefined };
+    const out = {
+      id: p.id,
+      maxHp: p.stats.maxHp,
+      energy: Math.floor(p.hero.energy),
+      maxEnergy: maxEnergyOf(p.hero),
+      raidsUsed: index === 0 ? p.hero.daily.raids : undefined,
+      passesLeft: index === 0 ? (p.hero.raidPasses || 0) : undefined,
+    };
 
     if (win) {
       const daily = ensureDaily(p.hero, now);
@@ -1299,8 +1358,9 @@ function resolveRaid(groupId, heroIds, zone, now) {
     rounds,
     crits: totalCrits,
     heroes,
-    raidsUsed: heroes[0].raidsUsed, // raids próprias do anfitrião hoje (depois desta)
+    raidsUsed: heroes[0].raidsUsed, // raids grátis do anfitrião hoje (depois desta)
     raidsMax: RAID_SELF_PER_DAY,
+    passesLeft: heroes[0].passesLeft, // passes de raid que o anfitrião ainda tem
   };
 }
 
@@ -1466,6 +1526,18 @@ export function buy(groupId, playerId, text, quantity = 1, now = Date.now()) {
     hero.inventory[item.id] = (hero.inventory[item.id] || 0) + qty;
     saveHero(hero);
     return { outcome: "BOUGHT", item, kind, qty, price, total: paid.total };
+  }
+
+  // Passe de raid: ataque de chefe extra (estilo Pokémon GO). Fica guardado, não expira.
+  if (kind === "passe") {
+    const qty = Math.max(1, Math.min(RAID_PASS_MAX_BUY, Math.floor(Number(quantity) || 1)));
+    const price = item.price * qty;
+    const paid = spendGold(groupId, playerId, price);
+    if (!paid.ok) return { outcome: "NO_GOLD", price, have: paid.have, item, kind };
+    depositBanco(groupId, price); // o gold da loja vai pro banco central
+    hero.raidPasses = (hero.raidPasses || 0) + qty;
+    saveHero(hero);
+    return { outcome: "BOUGHT", item, kind, qty, price, total: paid.total, passes: hero.raidPasses };
   }
 
   const list = OWNED_LIST[kind];
@@ -1653,7 +1725,7 @@ export function rollFishingTreasure(groupId, playerId, now = Date.now()) {
   if (random() >= rod.chance) return null;
 
   const rarity = rollRarity(rod.luck);
-  const treasure = pick(Object.values(TREASURES).filter((t) => t.rarity === rarity));
+  const treasure = weightedPick(Object.values(TREASURES).filter((t) => t.rarity === rarity));
 
   if (treasure.item) {
     hero.inventory[treasure.item] = (hero.inventory[treasure.item] || 0) + 1;
