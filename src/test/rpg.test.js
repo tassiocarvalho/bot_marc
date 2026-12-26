@@ -63,7 +63,7 @@ import {
   work,
   xpToNext,
 } from "../services/rpg.js";
-import { renderHeroSticker, visualHash } from "../services/rpg-art.js";
+import { ARMOR_SVG, WEAPON_SVG, renderHeroSticker, visualHash } from "../services/rpg-art.js";
 
 const G = "120363000000000000@g.us";
 const A = "111@lid";
@@ -889,6 +889,15 @@ describe("rpg: equipamento e varas de alto nível", () => {
     assert.equal(bought.outcome, "BOUGHT");
     assert.equal(loadHero(G, A, T).weapon, "juizo");
     assert.ok(statsOf(loadHero(G, A, T), T).atk >= 300);
+  });
+
+  it("toda arma e armadura da loja tem arte na figurinha de herói", () => {
+    for (const id of Object.keys(WEAPONS)) {
+      assert.ok(WEAPON_SVG[id], `arma sem arte na figurinha: ${id}`);
+    }
+    for (const id of Object.keys(ARMORS)) {
+      assert.ok(ARMOR_SVG[id], `armadura sem arte na figurinha: ${id}`);
+    }
   });
 
   it("as varas novas dão +120% e +150% de ouro e liberam mais pescarias/hora", () => {

@@ -24,7 +24,7 @@ const CACHE_MAX_AGE = 30 * 24 * 60 * 60 * 1000;
 export const POSES = ["normal", "ataque", "vitoria"];
 
 // ───────────────────────── ARMAS (lado direito) ─────────────────────────
-const WEAPON_SVG = {
+export const WEAPON_SVG = {
   adaga: `<g transform="translate(404 330) rotate(-35)">
       <path d="M-9 0 L0 -118 L9 0 Z" fill="#E8A15A" stroke="${INK}" stroke-width="5" stroke-linejoin="round"/>
       <path d="M0 -112 L0 -10" stroke="#FFD6A8" stroke-width="3"/>
@@ -60,12 +60,35 @@ const WEAPON_SVG = {
       <rect x="-10" y="12" width="20" height="50" rx="8" fill="#212529" stroke="${INK}" stroke-width="5"/>
       <circle cy="70" r="12" fill="#FF6B6B" stroke="${INK}" stroke-width="5"/>
     </g>`,
+  machado: `<g transform="translate(410 356) rotate(-22)">
+      <rect x="-8" y="-150" width="16" height="304" rx="8" fill="#6B3E1E" stroke="${INK}" stroke-width="5"/>
+      <path d="M6 -150 Q92 -148 100 -64 Q58 -90 6 -88 Z" fill="#CED4DA" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M-6 -150 Q-92 -148 -100 -64 Q-58 -90 -6 -88 Z" fill="#ADB5BD" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M12 -140 Q72 -136 88 -78" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.7"/>
+      <circle cy="154" r="11" fill="#5C3A1E" stroke="${INK}" stroke-width="5"/>
+    </g>`,
+  gladio: `<g transform="translate(408 352) rotate(-30)">
+      <path d="M-13 0 L-13 -178 L0 -208 L13 -178 L13 0 Z" fill="#FFE066" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M0 -16 L-9 -68 L7 -92 L-7 -140 L0 -198" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-46 0 Q0 16 46 0 L46 14 Q0 30 -46 14 Z" fill="#495057" stroke="${INK}" stroke-width="5" stroke-linejoin="round"/>
+      <rect x="-9" y="20" width="18" height="48" rx="7" fill="#343A40" stroke="${INK}" stroke-width="5"/>
+      <circle cy="76" r="11" fill="#FFD43B" stroke="${INK}" stroke-width="5"/>
+    </g>`,
+  juizo: `<g transform="translate(404 360) rotate(-27)">
+      <circle cy="-150" r="72" fill="#7048E8" opacity="0.22"/>
+      <path d="M-18 0 L-20 -150 Q-10 -210 0 -238 Q12 -210 20 -150 L18 0 Z" fill="#2B2140" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+      <path d="M0 -14 L0 -226" stroke="#B197FC" stroke-width="5" stroke-linecap="round"/>
+      <path d="M-10 -40 L-12 -150 Q-4 -202 2 -216" fill="none" stroke="#845EF7" stroke-width="4" stroke-linecap="round" opacity="0.85"/>
+      <path d="M-60 -4 L-32 -24 L0 -6 L32 -24 L60 -4 L32 16 L0 4 L-32 16 Z" fill="#12101A" stroke="${INK}" stroke-width="5" stroke-linejoin="round"/>
+      <rect x="-10" y="12" width="20" height="54" rx="8" fill="#2B2140" stroke="${INK}" stroke-width="5"/>
+      <circle cy="72" r="13" fill="#9775FA" stroke="${INK}" stroke-width="5"/>
+    </g>`,
 };
 
 // ───────────────────────── ARMADURAS (sobre o corpo) ─────────────────────────
 const PLATE = "M170 356 Q256 330 342 356 L332 436 Q256 470 180 436 Z";
 
-const ARMOR_SVG = {
+export const ARMOR_SVG = {
   couro: `<path d="${PLATE}" fill="#A0522D" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
     <path d="M200 372 Q256 356 312 372" fill="none" stroke="#6B3410" stroke-width="5" stroke-dasharray="10 8"/>
     <path d="M196 420 Q256 440 316 420" fill="none" stroke="#6B3410" stroke-width="5" stroke-dasharray="10 8"/>`,
@@ -90,6 +113,21 @@ const ARMOR_SVG = {
       ).join("")}
     </g>
     <path d="M170 356 L150 330 L190 346 Z M342 356 L362 330 L322 346 Z" fill="#FFD43B" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/>`,
+  egide: `<path d="${PLATE}" fill="#2F9E44" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M256 338 L256 458" stroke="#2B8A3E" stroke-width="5"/>
+    <g fill="none" stroke="#FFD43B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M206 372 L206 406 M196 386 L218 386"/>
+      <path d="M306 372 L318 406 M318 372 L306 406"/>
+      <path d="M244 422 L268 422 M256 410 L256 436"/>
+    </g>`,
+  colosso: `<path d="${PLATE}" fill="#868E96" stroke="${INK}" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M220 348 L238 392 L214 422 M298 348 L286 396 L308 430" fill="none" stroke="#495057" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M256 340 L252 460" stroke="#495057" stroke-width="4"/>
+    <g fill="#CED4DA" stroke="${INK}" stroke-width="3"><circle cx="196" cy="366" r="7"/><circle cx="316" cy="366" r="7"/><circle cx="200" cy="432" r="7"/><circle cx="312" cy="432" r="7"/></g>`,
+  celestial: `<path d="${PLATE}" fill="#FFF3BF" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M170 356 Q256 330 342 356" fill="none" stroke="#FFD43B" stroke-width="8" stroke-linecap="round"/>
+    <path d="M256 340 L269 372 L304 376 L279 400 L287 434 L256 415 L225 434 L233 400 L208 376 L243 372 Z" fill="#FFD43B" stroke="${INK}" stroke-width="3" stroke-linejoin="round"/>
+    <g fill="#FFFFFF"><circle cx="198" cy="422" r="4"/><circle cx="318" cy="414" r="4"/><circle cx="300" cy="356" r="3"/></g>`,
 };
 
 // ───────────────────────── ESCUDO (lado esquerdo) ─────────────────────────
