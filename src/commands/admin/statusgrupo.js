@@ -22,6 +22,21 @@ import {
 
 const MAX_VIDEO_IN_MINUTES = STATUS_MAX_SECONDS / 60;
 
+/**
+ * Legenda da mídia CITADA (não a da mensagem atual, que carrega o próprio
+ * comando). Serve de legenda padrão quando o admin não digita uma nova.
+ */
+function quotedMediaCaption(webMessage, context) {
+  const quoted =
+    webMessage?.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+  const media =
+    quoted?.[`${context}Message`] ||
+    quoted?.viewOnceMessage?.message?.[`${context}Message`] ||
+    quoted?.viewOnceMessageV2?.message?.[`${context}Message`];
+
+  return media?.caption || "";
+}
+
 function formatDuration(seconds) {
   const total = Math.round(seconds);
   const minutes = Math.floor(total / 60);
@@ -34,7 +49,7 @@ export default {
   name: "statusgrupo",
   description: "Publica no status do grupo a mensagem marcada",
   commands: ["statusgrupo", "status-grupo", "statusgp"],
-  usage: `${PREFIX}statusgrupo (respondendo a um texto, imagem ou vídeo; vídeos com mais de ${STATUS_PART_MAX_SECONDS}s viram várias partes)`,
+  usage: `${PREFIX}statusgrupo (mande a imagem/vídeo já com a legenda ${PREFIX}statusgrupo, ou responda a um texto/imagem/vídeo; vídeos com mais de ${STATUS_PART_MAX_SECONDS}s viram várias partes)`,
   /**
    * @param {CommandHandleProps} props
    */
@@ -59,9 +74,14 @@ export default {
       throw new WarningError("Este comando só funciona em grupo!");
     }
 
-    if (!isReply) {
+    // Funciona dos dois jeitos: a mídia pode vir na própria mensagem (legenda
+    // = o comando) OU numa mensagem respondida. getContent/baileysIs já olham
+    // as duas. Texto puro precisa ser uma resposta (não há o que publicar na
+    // mensagem do próprio comando).
+    const hasMedia = isImage || isVideo;
+    if (!hasMedia && !isReply) {
       throw new InvalidParameterError(
-        "Responda ao texto, imagem ou vídeo que você quer publicar no status do grupo!",
+        `Mande a imagem/vídeo já com a legenda *${PREFIX}statusgrupo*, ou responda ao texto/imagem/vídeo que você quer publicar no status do grupo!`,
       );
     }
 
@@ -112,7 +132,7 @@ export default {
           seconds || STATUS_PART_MAX_SECONDS,
         );
 
-        const videoCaption = caption || videoMessage?.caption || "";
+        const videoCaption = caption || quotedMediaCaption(webMessage, "video");
 
         contents = partPaths.map((partPath, index) => ({
           video: fs.readFileSync(partPath),
@@ -120,14 +140,12 @@ export default {
           mimetype: "video/mp4",
         }));
       } else if (isImage) {
-        const imageMessage = getContent(webMessage, "image");
-
         filePath = await downloadImage(webMessage, getRandomName());
 
         contents = [
           {
             image: fs.readFileSync(filePath),
-            caption: caption || imageMessage?.caption || "",
+            caption: caption || quotedMediaCaption(webMessage, "image"),
           },
         ];
       } else {
