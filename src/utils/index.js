@@ -26,7 +26,15 @@ export function question(message) {
     output: process.stdout,
   });
 
-  return new Promise((resolve) => rl.question(message, resolve));
+  // Fecha a interface ao responder. Sem isso, a interface anterior continua
+  // escutando o stdin e "rouba" a resposta da próxima pergunta (ex.: pareamento
+  // pede método e depois o número — o número nunca chegava no 2º prompt).
+  return new Promise((resolve) =>
+    rl.question(message, (answer) => {
+      rl.close();
+      resolve(answer);
+    }),
+  );
 }
 
 function extractInteractiveResponseId(paramsJson) {
