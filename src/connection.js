@@ -134,7 +134,11 @@ export async function connect() {
     connectTimeoutMs: 20_000,
     keepAliveIntervalMs: 30_000,
     maxMsgRetryCount: 5,
-    markOnlineOnConnect: true,
+    // false: o bot NÃO assina o firehose de "status" (stories) nem fica
+    // "online". Isso evita a enxurrada de status que afogava a conexão e,
+    // principalmente, o `stream:error` recorrente em cima do ack de reação
+    // em status (class:"status", type:"reaction") que derrubava o stream.
+    markOnlineOnConnect: false,
     syncFullHistory: false,
     emitOwnEvents: false,
     msgRetryCounterCache,
