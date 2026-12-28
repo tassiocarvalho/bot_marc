@@ -6,7 +6,12 @@
 import fs from "node:fs";
 import { PREFIX } from "../../config.js";
 import { InvalidParameterError, WarningError } from "../../errors/index.js";
+import { runQueuedJob } from "../../services/download-queue.js";
 import { postGroupStatus } from "../../services/groupStatus.js";
+import {
+  buildMusicStatusVideo,
+  splitPhraseAndMusic,
+} from "../../services/statusMusic.js";
 import {
   STATUS_MAX_SECONDS,
   STATUS_PART_MAX_SECONDS,
@@ -49,43 +54,100 @@ export default {
   name: "statusgrupo",
   description: "Publica no status do grupo a mensagem marcada",
   commands: ["statusgrupo", "status-grupo", "statusgp"],
-  usage: `${PREFIX}statusgrupo (mande a imagem/vídeo já com a legenda ${PREFIX}statusgrupo, ou responda a um texto/imagem/vídeo; vídeos com mais de ${STATUS_PART_MAX_SECONDS}s viram várias partes)`,
+  usage: `${PREFIX}statusgrupo (mande a imagem/vídeo já com a legenda ${PREFIX}statusgrupo, ou responda a um texto/imagem/vídeo; vídeos com mais de ${STATUS_PART_MAX_SECONDS}s viram várias partes)
+${PREFIX}statusgrupo sua frase/nome da música 0:10 (publica com a música tocando, começando no tempo escolhido)`,
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({
-    socket,
-    remoteJid,
-    webMessage,
-    isReply,
-    isImage,
-    isVideo,
-    replyText,
-    fullArgs,
-    downloadImage,
-    downloadVideo,
-    sendWaitReact,
-    sendWaitReply,
-    sendSuccessReact,
-    sendErrorReply,
-    sendSuccessReply,
-  }) => {
+  handle: async (props) => {
+    const {
+      socket,
+      remoteJid,
+      webMessage,
+      isReply,
+      isImage,
+      isVideo,
+      replyText,
+      fullArgs,
+      downloadImage,
+      downloadVideo,
+      sendWaitReact,
+      sendWaitReply,
+      sendSuccessReact,
+      sendErrorReply,
+      sendSuccessReply,
+    } = props;
+
     if (!isGroup(remoteJid)) {
       throw new WarningError("Este comando só funciona em grupo!");
     }
 
+    const caption = fullArgs?.trim() || "";
+
+    // "frase/música": tudo antes da "/" é a legenda; depois dela, a música que
+    // vai tocar no status (igual ao /fsom). Sem "/", segue o fluxo normal.
+    const { phrase, music } = splitPhraseAndMusic(caption);
+
     // Funciona dos dois jeitos: a mídia pode vir na própria mensagem (legenda
     // = o comando) OU numa mensagem respondida. getContent/baileysIs já olham
-    // as duas. Texto puro precisa ser uma resposta (não há o que publicar na
-    // mensagem do próprio comando).
+    // as duas. Texto puro só publica se for resposta OU se tiver música (aí o
+    // fundo é um card com a frase).
     const hasMedia = isImage || isVideo;
-    if (!hasMedia && !isReply) {
+    if (!hasMedia && !isReply && !music) {
       throw new InvalidParameterError(
         `Mande a imagem/vídeo já com a legenda *${PREFIX}statusgrupo*, ou responda ao texto/imagem/vídeo que você quer publicar no status do grupo!`,
       );
     }
 
-    const caption = fullArgs?.trim() || "";
+    // ── Status com música (frase/música) ──
+    if (music) {
+      if (isVideo) {
+        throw new WarningError(
+          "A música no status funciona com imagem ou texto, não com vídeo. Mande uma imagem (ou só a frase) com a música.",
+        );
+      }
+
+      await sendWaitReact();
+
+      // Download + ffmpeg rodam na fila de downloads (a VM não aguenta vários
+      // ao mesmo tempo); a fila também avisa o erro se a conexão cair.
+      await runQueuedJob(props, async (current) => {
+        let imagePath = null;
+        let videoPath = null;
+
+        try {
+          if (isImage) {
+            imagePath = await current.downloadImage(
+              current.webMessage,
+              getRandomName(),
+            );
+          }
+
+          videoPath = await buildMusicStatusVideo({ phrase, music, imagePath });
+
+          await postGroupStatus({
+            socket: current.socket,
+            remoteJid: current.remoteJid,
+            content: {
+              video: fs.readFileSync(videoPath),
+              caption: phrase,
+              mimetype: "video/mp4",
+            },
+          });
+
+          await current.sendSuccessReact();
+          await current.sendSuccessReply(
+            "Publicado no status do grupo com música! 🎵",
+          );
+        } finally {
+          removeFileIfExists(imagePath);
+          removeFileIfExists(videoPath);
+        }
+      });
+
+      return;
+    }
+
     let filePath = null;
     let partPaths = [];
     let postedParts = 0;
