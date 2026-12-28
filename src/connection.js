@@ -35,6 +35,7 @@ import { startTempCleanup } from "./services/temp-cleanup.js";
 import "./utils/audioStickerProto.js";
 import { badMacHandler } from "./utils/badMacHandler.js";
 import { onlyNumbers, question } from "./utils/index.js";
+import { attachWatchdog, markActivity } from "./utils/connectionWatchdog.js";
 import { installSendQueue } from "./utils/sendQueue.js";
 import {
   bannerLog,
@@ -142,6 +143,10 @@ export async function connect() {
 
   // Serializa e espaça TODOS os envios (anti rate-overlimit em rajada).
   installSendQueue(socket);
+
+  // Anti "conexão zumbi": se o WhatsApp parar de entregar mensagens sem o
+  // Baileys perceber (sem emitir `close`), o watchdog força a reconexão.
+  attachWatchdog(socket);
 
   // Pareado por QR, o Baileys salva a sessão (creds.me) mas deixa
   // registered=false; só o pareamento por código marca registered.
@@ -269,6 +274,7 @@ export async function connect() {
         load(newSocket);
       }
     } else if (connection === "open") {
+      markActivity();
       clearScreenWithBanner();
       successLog("✅ Bot iniciado com sucesso!");
       successLog("Fui conectado com sucesso!");
