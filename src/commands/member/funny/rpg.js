@@ -1217,13 +1217,14 @@ ${goldLine}
         const ranking = getRanking(remoteJid, now);
         if (!ranking.length) return sendReply(`🏆 Ninguém joga RPG ainda! Seja o primeiro: *${p}r cacar* 🐗`);
 
-        // Pódio visual: top 3 em carrossel, com a figurinha do herói em cada card.
-        const top3 = ranking.slice(0, 3);
-        let podiumSent = false;
+        // Pódio visual (bônus): top 3 em carrossel, com a figurinha do herói.
+        // Menção não renderiza dentro de card de carrossel (limitação do WhatsApp),
+        // então o card mostra o nome do bicho; os @nomes certos vão no texto abaixo.
+        // Imagem em paisagem (512x360) deixa o card mais baixo que o quadrado.
         try {
           const cards = [];
-          for (let i = 0; i < top3.length; i++) {
-            const { hero, power } = top3[i];
+          for (let i = 0; i < Math.min(3, ranking.length); i++) {
+            const { hero, power } = ranking[i];
             const stats = statsOf(hero, now);
             if (!stats.pet.pet) throw new Error("herói sem arte");
 
@@ -1242,15 +1243,14 @@ ${goldLine}
                 }),
               ),
             )
-              .resize(512, 512)
+              .resize(512, 360, { fit: "cover", position: "centre" })
               .png()
               .toBuffer();
 
             cards.push({
               title: `${MEDALS[i]} ${stats.pet.pet.nome} · Nv.${hero.level}`,
               image,
-              caption: `👤 @${onlyNumbers(hero.jogador)}\n💪 Poder *${fmt(power)}* · 🏆 ${hero.pvp.vitorias}V`,
-              mentions: [hero.jogador],
+              caption: `💪 Poder *${fmt(power)}* · 🏆 ${hero.pvp.vitorias}V`,
               buttons: [
                 {
                   name: "quick_reply",
@@ -1264,44 +1264,27 @@ ${goldLine}
             remoteJid,
             {
               text: "🏆 *PÓDIO DO RPG* 🏆",
-              footer: "💪 Poder = Nível×100 + ATK + DEF",
+              footer: "Deslize pra ver o top 3 →",
               cards,
-              mentions: top3.map(({ hero }) => hero.jogador),
               viewOnce: true,
             },
             { quoted: JSON.parse(JSON.stringify(webMessage)) },
           );
-          podiumSent = true;
         } catch (error) {
           console.error("[rpg] carrossel do rank falhou:", error?.message || error);
         }
 
-        // Carrossel não saiu (arte falhou/WhatsApp recusou): manda o rank em texto.
-        if (!podiumSent) {
-          const lines = ranking
-            .slice(0, 10)
-            .map(
-              ({ hero, power }, index) =>
-                `${MEDALS[index] || `*${index + 1}.*`} ${at(hero.jogador)} · Nv.${hero.level} · 💪 ${fmt(power)} · 🏆 ${hero.pvp.vitorias}V`,
-            );
-          return sendReply(
-            `🏆 *RANKING DO RPG* 🏆\n${DIV}\n${lines.join("\n")}\n${DIV}\n💪 _Poder = Nível×100 + ATK + DEF_`,
-            ranking.slice(0, 10).map(({ hero }) => hero.jogador),
+        // Ranking nomeado (texto): aqui a menção funciona, então o @nome sai certo.
+        const lines = ranking
+          .slice(0, 10)
+          .map(
+            ({ hero, power }, index) =>
+              `${MEDALS[index] || `*${index + 1}.*`} ${at(hero.jogador)} · Nv.${hero.level} · 💪 ${fmt(power)} · 🏆 ${hero.pvp.vitorias}V`,
           );
-        }
-
-        // Pódio saiu: completa com o 4º em diante, pra não perder o resto do rank.
-        if (ranking.length > 3) {
-          const rest = ranking
-            .slice(3, 10)
-            .map(
-              ({ hero, power }, index) =>
-                `*${index + 4}.* ${at(hero.jogador)} · Nv.${hero.level} · 💪 ${fmt(power)} · 🏆 ${hero.pvp.vitorias}V`,
-            );
-          return sendReply(`📋 *Resto do rank:*\n${rest.join("\n")}`, ranking.slice(3, 10).map(({ hero }) => hero.jogador));
-        }
-
-        return;
+        return sendReply(
+          `🏆 *RANKING DO RPG* 🏆\n${DIV}\n${lines.join("\n")}\n${DIV}\n💪 _Poder = Nível×100 + ATK + DEF_`,
+          ranking.slice(0, 10).map(({ hero }) => hero.jogador),
+        );
       }
 
       default:
