@@ -18,6 +18,7 @@ import {
   renamePet,
   savePet,
   setPetsDir,
+  suggestedActions,
   wakeUp,
 } from "../services/pet.js";
 
@@ -346,6 +347,67 @@ describe("pet: estado e tempo", () => {
     assert.equal(daily.mood, "sono");
     assert.match(daily.text, /antes de dormir/);
     assert.equal(renamePet(GROUP, ALICE, "Novo", now).mood, "sono");
+  });
+});
+
+describe("pet: botões sugeridos (suggestedActions)", () => {
+  const FULL = { fome: 100, felicidade: 100, energia: 100, limpeza: 100 };
+
+  /** Adota e põe o pet num estado exato (ações marcadas como feitas em ranAt). */
+  function petWith(stats, { ranAt } = {}) {
+    if (!loadPet(GROUP, ALICE, T0)) adoptPet({ groupId: GROUP, ownerId: ALICE, species: "gato", now: T0 });
+    const pet = loadPet(GROUP, ALICE, T0);
+    Object.assign(pet.status, stats);
+    pet.dormindoAte = null;
+    pet.ultimoTick = T0;
+    pet.esperas = ranAt ? { comer: ranAt, brincar: ranAt, carinho: ranAt, banho: ranAt, passear: ranAt, dormir: ranAt } : {};
+    savePet(pet);
+    return pet;
+  }
+
+  it("dormindo, a única sugestão é acordar", () => {
+    petWith({ ...FULL, energia: 10 });
+    doAction(GROUP, ALICE, "dormir", T0);
+    const pet = loadPet(GROUP, ALICE, T0 + 10 * 60 * 1000);
+
+    assert.deepEqual(suggestedActions(pet, T0 + 10 * 60 * 1000), ["acordar"]);
+  });
+
+  it("com fome, comer é a primeira sugestão", () => {
+    const pet = petWith({ ...FULL, fome: 20 });
+    assert.equal(suggestedActions(pet, T0)[0], "comer");
+  });
+
+  it("sujo, banho é a primeira sugestão", () => {
+    const pet = petWith({ ...FULL, limpeza: 20 });
+    assert.equal(suggestedActions(pet, T0)[0], "banho");
+  });
+
+  it("satisfeito e tudo em descanso: não sugere o que seria recusado", () => {
+    const pet = petWith(FULL, { ranAt: T0 });
+    const actions = suggestedActions(pet, T0);
+    // Nada de comer/banho/dormir (cheio) nem repetir lazer sem cooldown.
+    assert.ok(!actions.includes("comer"));
+    assert.ok(!actions.includes("banho"));
+    assert.ok(!actions.includes("dormir"));
+  });
+
+  it("toda ação sugerida realmente passa no doAction sem erro", () => {
+    const estados = [
+      { ...FULL, fome: 20 },
+      { ...FULL, limpeza: 15 },
+      { ...FULL, energia: 15 },
+      { fome: 60, felicidade: 60, energia: 60, limpeza: 60 },
+    ];
+    for (const stats of estados) {
+      const pet = petWith(stats);
+      for (const action of suggestedActions(pet, T0)) {
+        if (action === "acordar") continue;
+        const result = doAction(GROUP, ALICE, action, T0);
+        assert.ok(!result.error, `sugeriu ${action} mas foi recusado: ${result.error}`);
+        petWith(stats); // restaura o estado pro próximo teste
+      }
+    }
   });
 });
 

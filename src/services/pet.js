@@ -333,6 +333,46 @@ function careMultiplier(pet) {
   return 1;
 }
 
+/**
+ * O pet toparia essa ação agora, sem recusar? Usa as MESMAS regras do doAction:
+ * não está dormindo, tem os status mínimos exigidos e não está satisfeito
+ * demais (a menos que seja lazer já valendo pontos). Serve pros botões saberem
+ * o que oferecer. Não altera nada.
+ */
+function canDoAction(pet, action, now = Date.now()) {
+  const config = ACTIONS[action];
+  if (!config || isSleeping(pet, now)) return false;
+
+  const s = pet.status;
+  for (const [stat, minimum] of Object.entries(config.requires || {})) {
+    if (s[stat] < minimum) return false;
+  }
+
+  const paysReward = config.cooldown - (now - (pet.esperas[action] || 0)) <= 0;
+  if (s[config.stat] >= config.fullAt && !(config.fun && paysReward)) return false;
+
+  return true;
+}
+
+/**
+ * Ações que o pet aceitaria agora, já em ordem de prioridade (a necessidade
+ * do momento vem primeiro). Dormindo, a única opção é "acordar". Serve pra
+ * montar os botões de atalho do /pet de forma contextual.
+ */
+export function suggestedActions(pet, now = Date.now()) {
+  if (isSleeping(pet, now)) return ["acordar"];
+
+  const doable = Object.keys(ACTIONS).filter((action) => canDoAction(pet, action, now));
+  const need = needOf(pet, now);
+  const needAction = { fome: "comer", sono: "dormir", sujo: "banho", triste: "carinho" }[need];
+
+  // Ordem agradável por padrão; a necessidade atual pula pro topo.
+  const baseOrder = ["comer", "brincar", "passear", "carinho", "banho", "dormir"];
+  const rank = (action) => (action === needAction ? -1 : baseOrder.indexOf(action));
+
+  return doable.sort((a, b) => rank(a) - rank(b));
+}
+
 export function loadPet(groupId, ownerId, now = Date.now()) {
   const pet = readJsonSafe(petFile(groupId, ownerId));
   if (!pet) return null;

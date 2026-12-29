@@ -25,6 +25,7 @@ import {
   moodOf,
   recolorPet,
   renamePet,
+  suggestedActions,
   titleFor,
   wakeUp,
 } from "../../../services/pet.js";
@@ -123,30 +124,55 @@ export default {
         `Você ainda não tem um pet neste grupo! 🐾\nAdote com *${prefix}pet adotar gato* ou *${prefix}pet adotar cachorro*`
       );
 
-    // Botões de atalho: tocar faz o mesmo que digitar /pet <ação>.
-    // O buttonId vira o texto do comando quando a pessoa toca (native flow).
-    const petActionButtons = [
-      { buttonId: `${prefix}pet comer`, buttonText: { displayText: "🍗 Comer" } },
-      { buttonId: `${prefix}pet brincar`, buttonText: { displayText: "🧶 Brincar" } },
-      { buttonId: `${prefix}pet passear`, buttonText: { displayText: "🌳 Passear" } },
-    ];
+    // Rótulo de cada ação no botão. O buttonId vira o texto do comando quando
+    // a pessoa toca (native flow), então tocar = digitar /pet <ação>.
+    const ACTION_LABELS = {
+      comer: "🍗 Comer",
+      brincar: "🧶 Brincar",
+      passear: "🌳 Passear",
+      carinho: "💕 Carinho",
+      banho: "🛁 Banho",
+      dormir: "😴 Dormir",
+      acordar: "⏰ Acordar",
+    };
+    // WhatsApp mostra poucos botões de forma confiável: no máximo 3.
+    const MAX_PET_BUTTONS = 3;
 
     /**
      * Igual ao sendReply (cita a mensagem e assina com o emoji do bot), mas
-     * acrescenta os botões de atalho do pet. Recebe o texto já pronto.
+     * acrescenta botões de atalho CONTEXTUAIS: só aparece o que o pet topa
+     * agora. Dormindo, só "Acordar". Recebe o texto já pronto e o pet.
      */
-    const sendPetReply = (text, mentions) =>
-      socket.sendMessage(
+    const sendPetReply = (text, pet, mentions) => {
+      let extra = {};
+
+      if (pet) {
+        const actions = suggestedActions(pet).slice(0, MAX_PET_BUTTONS);
+        if (actions.length) {
+          const sleeping = actions.length === 1 && actions[0] === "acordar";
+          extra = {
+            footer: sleeping
+              ? "😴 Dormindo... toque pra acordar"
+              : "🐾 Toque pra cuidar do seu pet",
+            buttons: actions.map((action) => ({
+              buttonId: `${prefix}pet ${action}`,
+              buttonText: { displayText: ACTION_LABELS[action] || action },
+            })),
+            viewOnce: true,
+          };
+        }
+      }
+
+      return socket.sendMessage(
         remoteJid,
         {
           text: `${BOT_EMOJI} ${text}`,
-          footer: "🐾 Toque num botão pra cuidar do seu pet",
-          buttons: petActionButtons,
-          viewOnce: true,
+          ...extra,
           ...(mentions?.length ? { mentions } : {}),
         },
         { quoted: JSON.parse(JSON.stringify(webMessage)) }
       );
+    };
 
     const sendPetSticker = async (pet, mood) => {
       let file = null;
@@ -233,7 +259,7 @@ export default {
         }
       }
 
-      return sendPetReply(fix(result.text) + goldNote + rpgNote + levelUpNote);
+      return sendPetReply(fix(result.text) + goldNote + rpgNote + levelUpNote, result.pet);
     };
 
     if (ACTION_ALIASES[action]) {
@@ -283,6 +309,7 @@ ${SPECIES[species].sound}! 💕 Você ganhou *10 pts* de boas-vindas.
 
 Cuide bem: *${prefix}pet comer*, *${prefix}pet brincar*, *${prefix}pet carinho*...
 Veja tudo em *${prefix}pet ajuda*`,
+          pet,
           [owner]
         );
       }
@@ -367,7 +394,7 @@ Veja tudo em *${prefix}pet ajuda*`,
     await sendPetSticker(pet, moodOf(pet));
     // Pet próprio: mostra os botões de atalho. Pet de outro: só o cartão (não dá pra cuidar).
     if (targetId === owner) {
-      return sendPetReply(describePet(pet), [targetId]);
+      return sendPetReply(describePet(pet), pet, [targetId]);
     }
     return sendReply(`🔎 Pet de @${onlyNumbers(targetId)}\n\n` + describePet(pet), [targetId]);
   },
