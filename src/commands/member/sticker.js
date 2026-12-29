@@ -5,8 +5,9 @@
  * @author bot_marc
  */
 import { PREFIX } from "../../config.js";
-import { InvalidParameterError } from "../../errors/index.js";
+import { InvalidParameterError, WarningError } from "../../errors/index.js";
 import { createSticker } from "../../services/sticker.js";
+import { isUnavailableViewOnce } from "../../utils/index.js";
 
 export default {
   name: "sticker",
@@ -18,11 +19,21 @@ export default {
    * @param {CommandHandleProps} props
    */
   handle: async (paramsHandler) => {
-    const { isImage, isVideo, sendWaitReact, sendSuccessReact } = paramsHandler;
+    const { isImage, isVideo, sendWaitReact, sendSuccessReact, webMessage } =
+      paramsHandler;
 
     if (!isImage && !isVideo) {
       throw new InvalidParameterError(
         `Você precisa marcar ou responder a uma imagem/gif/vídeo!`
+      );
+    }
+
+    // Visualização única: o WhatsApp não entrega a mídia pro bot (chega
+    // "unavailable"), então não dá pra baixar. Avisa rápido em vez de tentar
+    // baixar 3x e falhar com erro técnico.
+    if (isUnavailableViewOnce(webMessage)) {
+      throw new WarningError(
+        "Isso é de *visualização única* e o WhatsApp não libera a mídia dela pro bot, então não consigo transformar em figurinha. 😕\n\nPeça pra reenviarem como foto/vídeo *normal* que eu faço na hora!"
       );
     }
 

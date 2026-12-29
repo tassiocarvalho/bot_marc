@@ -277,6 +277,34 @@ export function getContent(webMessage, context) {
   );
 }
 
+/**
+ * Visualização única cuja mídia o WhatsApp NÃO entrega ao bot.
+ *
+ * O servidor manda a view-once como `<unavailable type="view_once">` (sem o
+ * conteúdo cifrado) e o Baileys 7 não pede o conteúdo de volta para view-once.
+ * Resultado: a cópia que chega não tem url/directPath, então não dá pra baixar
+ * nem virar figurinha. Serve pra avisar o usuário em vez de tentar baixar e
+ * falhar com um erro técnico.
+ */
+export function isUnavailableViewOnce(webMessage) {
+  // Original recebida como envelope vazio (só a key marcada).
+  if (webMessage?.key?.isViewOnce && !webMessage?.message) {
+    return true;
+  }
+
+  // Resposta citando a view-once: o conteúdo vem com viewOnce=true, mas sem as
+  // chaves de download (url/directPath).
+  for (const context of ["image", "video"]) {
+    const content = getContent(webMessage, context);
+
+    if (content?.viewOnce && !content.directPath && !content.url) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function getExtensionFromMimeType(mimeType, fallback = "bin") {
   const normalizedMimeType = mimeType?.split(";")[0].trim().toLowerCase();
 
