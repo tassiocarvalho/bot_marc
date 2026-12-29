@@ -119,6 +119,21 @@ export default {
     const args = splitWords(fullArgs);
     const action = (args[0] || "").toLowerCase();
     const fix = (text) => text.replaceAll("{prefix}", prefix);
+
+    // Trava de dono: os botões levam um marcador #<dono>. Se QUEM TOCOU não for
+    // o dono do cartão, o bot não mexe no pet de ninguém — só avisa de quem é o
+    // cartão. (Digitar o comando na mão não leva marcador, então segue normal.)
+    const cardOwnerToken = args.find((word) => word.startsWith("#"));
+    if (cardOwnerToken) {
+      const cardOwner = cardOwnerToken.slice(1);
+      if (cardOwner && cardOwner !== owner) {
+        return sendReply(
+          `🐾 Esse cartão é do pet de @${onlyNumbers(cardOwner)}! Cuide do seu com *${prefix}pet* 😺`,
+          [cardOwner]
+        );
+      }
+    }
+
     const noPet = () =>
       new WarningError(
         `Você ainda não tem um pet neste grupo! 🐾\nAdote com *${prefix}pet adotar gato* ou *${prefix}pet adotar cachorro*`
@@ -155,7 +170,8 @@ export default {
               ? "😴 Dormindo... toque pra acordar"
               : "🐾 Toque pra cuidar do seu pet",
             buttons: actions.map((action) => ({
-              buttonId: `${prefix}pet ${action}`,
+              // #<dono> trava o botão pro dono do cartão (ver checagem no topo).
+              buttonId: `${prefix}pet ${action} #${pet.dono}`,
               buttonText: { displayText: ACTION_LABELS[action] || action },
             })),
             viewOnce: true,
