@@ -1,4 +1,4 @@
-import { PREFIX } from "../../../config.js";
+import { BOT_EMOJI, PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import { addGold, enrollPlayer, getGold } from "../../../services/gold.js";
 import { equippedRod, fishingPerks, rollFishingTreasure } from "../../../services/rpg.js";
@@ -276,6 +276,7 @@ export default {
    * @param {CommandHandleProps} props
    */
   handle: async ({
+    fullArgs,
     isGroup,
     prefix,
     remoteJid,
@@ -287,6 +288,41 @@ export default {
   }) => {
     // ID canônico (mesmo usado no pet e no gold), com queda para o userLid.
     const player = (await getSenderPlayerId(socket, webMessage)) || userLid;
+
+    // Trava de dono (igual ao pet): o botão leva um marcador #<dono>. Se QUEM
+    // TOCOU não for o dono do cartão, não pesca — só avisa de quem é o cartão.
+    const cardOwnerToken = (fullArgs || "")
+      .trim()
+      .split(/\s+/)
+      .find((word) => word.startsWith("#"));
+    if (cardOwnerToken) {
+      const cardOwner = cardOwnerToken.slice(1);
+      if (cardOwner && cardOwner !== player) {
+        return sendReply(
+          `🎣 Essa pescaria é do @${onlyNumbers(cardOwner)}! Jogue a sua vara com *${prefix}peixe* 🐟`,
+          [cardOwner],
+        );
+      }
+    }
+
+    // Igual ao sendReply, mas com o botão "Pescar de novo" travado pro dono.
+    const sendPescaReply = (text, mentions) =>
+      socket.sendMessage(
+        remoteJid,
+        {
+          text: `${BOT_EMOJI} ${text}`,
+          footer: "🎣 Toque pra pescar de novo",
+          buttons: [
+            {
+              buttonId: `${prefix}peixe #${player}`,
+              buttonText: { displayText: "🎣 Pescar de novo" },
+            },
+          ],
+          viewOnce: true,
+          ...(mentions?.length ? { mentions } : {}),
+        },
+        { quoted: JSON.parse(JSON.stringify(webMessage)) },
+      );
 
     // Vara equipada (só onde o RPG está ligado) — define o bônus de ouro, a
     // proteção contra azar e quantas pescarias/hora a pessoa tem direito.
@@ -393,7 +429,7 @@ export default {
       rodLine = `🎣 Sua vara: ${rod.emoji} *${rod.name}* · ${extras.join(" · ")}\n`;
     }
 
-    await sendReply(
+    await sendPescaReply(
       `🎣 *PESCARIA* 🎣\n${result.title}\n${rodLine}\n${visual}\n\n${body}${goldLine}${treasureLine}`,
       [userLid],
     );

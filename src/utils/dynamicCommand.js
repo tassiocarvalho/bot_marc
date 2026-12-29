@@ -18,6 +18,7 @@ import {
   isLink,
   verifyPrefix,
 } from "../middlewares/index.js";
+import { handleCasinoBuyReply } from "../services/casinoBuyFlow.js";
 import { processAutoSticker } from "../services/sticker.js";
 import { handleSoundReply } from "../services/stickerSound.js";
 import { badMacHandler } from "./badMacHandler.js";
@@ -83,6 +84,11 @@ export async function dynamicCommand(paramsHandler, startProcess) {
   // Resposta à pergunta do /fsom. Fica depois do anti-link e antes do
   // auto-sticker, que transformaria o vídeo da resposta em figurinha.
   if (activeGroup && (await handleSoundReply(paramsHandler))) {
+    return;
+  }
+
+  // Resposta à pergunta de "quantos giros comprar" no cassino.
+  if (activeGroup && (await handleCasinoBuyReply(paramsHandler))) {
     return;
   }
 

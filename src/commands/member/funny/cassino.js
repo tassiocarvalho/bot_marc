@@ -3,7 +3,7 @@
  *
  * @author bot_marc
  */
-import { PREFIX } from "../../../config.js";
+import { BOT_EMOJI, PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import {
   CASINO_EXTRA_SPIN_PRICE,
@@ -17,6 +17,12 @@ import {
   spin,
   spinsLeft,
 } from "../../../services/casino.js";
+import {
+  askCasinoBuyQuantity,
+  casinoActionButtons,
+  formatBuyNoGold,
+  formatBuyResult,
+} from "../../../services/casinoBuyFlow.js";
 import { formatDuration } from "../../../services/gold.js";
 import { onlyNumbers } from "../../../utils/index.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
@@ -48,34 +54,40 @@ export default {
     const spinsLine = (free, bonus) =>
       `🎟️ Giros: *${free}/${CASINO_SPINS_PER_WINDOW}* grátis (a cada 3h)${bonus ? ` + *${bonus}* extra(s) 🎫` : ""}`;
 
-    // Comprar giros extras: /cassino comprar [qtd] (ou /cassino giros 3).
-    if (["comprar", "comprargiros", "giros", "giro", "buy", "comprar-giros"].includes(sub)) {
-      let qty = 1;
-      const qtyArg = words.find((a) => /^\d+$/.test(a));
-      if (qtyArg) qty = Number(qtyArg);
-
-      const bought = buyCasinoSpins(remoteJid, player, qty);
-      if (bought.outcome === "NO_GOLD") {
-        throw new WarningError(
-          `🎫 ${bought.qty} giro(s) extra custam *${fmt(bought.price)} gold* (${fmt(CASINO_EXTRA_SPIN_PRICE)} cada) e você só tem *${fmt(bought.have)}*.\nJunte mais com *${prefix}diario*, *${prefix}peixe* e *${prefix}pet*.`,
-        );
-      }
-      return sendReply(
-        `🎫 *GIROS EXTRAS COMPRADOS!* 🎰
-${DIV}
-Você levou *${bought.qty}* giro(s) extra por *${fmt(bought.price)} gold*.
-💰 Metade (*${fmt(bought.toPool)}*) engordou o pote · 🏦 metade (*${fmt(bought.toBanco)}*) foi pro banco da loteria.
-🎟️ Agora tem *${bought.freeLeft}* grátis + *${bought.bonusSpins}* extra(s) guardado(s).
-💰 Pote agora: *${fmt(bought.pool)} gold* · 🪙 Saldo: *${fmt(bought.total)}*
-${DIV}
-Os extras não expiram e só são usados quando acabam os grátis da janela. Gire com *${prefix}cassino*! 🍀`,
-        [player],
+    // Igual ao sendReply (assina com o emoji e cita), mas com os botões do cassino.
+    const sendCasinoReply = (text, mentions) =>
+      socket.sendMessage(
+        remoteJid,
+        {
+          text: `${BOT_EMOJI} ${text}`,
+          footer: "🎰 Toque pra jogar de novo",
+          buttons: casinoActionButtons(prefix),
+          viewOnce: true,
+          ...(mentions?.length ? { mentions } : {}),
+        },
+        { quoted: JSON.parse(JSON.stringify(webMessage)) },
       );
+
+    // Comprar giros extras: /cassino comprar [qtd]. Sem o número (ou pelo botão),
+    // o bot pergunta a quantidade e espera a resposta no chat.
+    if (["comprar", "comprargiros", "giros", "giro", "buy", "comprar-giros"].includes(sub)) {
+      const qtyArg = words.find((a) => /^\d+$/.test(a));
+
+      if (!qtyArg) {
+        await askCasinoBuyQuantity({ socket, remoteJid, webMessage, sendReply, player, prefix });
+        return;
+      }
+
+      const bought = buyCasinoSpins(remoteJid, player, Number(qtyArg));
+      if (bought.outcome === "NO_GOLD") {
+        throw new WarningError(formatBuyNoGold(bought, prefix));
+      }
+      return sendCasinoReply(formatBuyResult(bought, prefix), [player]);
     }
 
     // Mostrar o pote e quantos giros ainda restam.
     if (["pote", "pool", "status", "info"].includes(sub)) {
-      return sendReply(
+      return sendCasinoReply(
         `🎰 *CASSINO 777* 🎰
 ${DIV}
 💰 Pote atual: *${fmt(getPool(remoteJid))} gold*
@@ -122,7 +134,7 @@ Gire com *${prefix}cassino*! 🍀`,
         PRIZE20: `😁 *GANHOU!* 😁😁😁\n@${onlyNumbers(player)} faturou *20% do pote* = *${fmt(result.prize)} gold*! 🎉`,
       }[result.tier];
 
-      return sendReply(
+      return sendCasinoReply(
         `🎰 ┃ ${reels} ┃ 🎰
 
 ${headline}
@@ -141,7 +153,7 @@ ${spinsLine(result.spinsLeft, result.bonusSpins)} · 🪙 Saldo: *${fmt(result.t
       ? "😩 *QUASE!* Faltou um pro trio!"
       : "😬 Não foi dessa vez...";
 
-    return sendReply(
+    return sendCasinoReply(
       `🎰 ┃ ${reels} ┃ 🎰
 
 ${flavor}
