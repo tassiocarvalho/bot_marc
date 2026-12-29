@@ -8,6 +8,7 @@
  * @author bot_marc
  */
 import fs from "node:fs";
+import sharp from "sharp";
 import { BOT_EMOJI, PREFIX } from "../../../config.js";
 import { WarningError } from "../../../errors/index.js";
 import { isAdmin } from "../../../middlewares/index.js";
@@ -72,7 +73,7 @@ import {
   work,
   xpToNext,
 } from "../../../services/rpg.js";
-import { renderHeroSticker } from "../../../services/rpg-art.js";
+import { buildHeroSvg, renderHeroSticker } from "../../../services/rpg-art.js";
 import { addStickerMetadata } from "../../../services/sticker.js";
 import {
   activateRpgGroup,
@@ -1213,16 +1214,93 @@ ${goldLine}
       }
 
       case "rank": {
-        const ranking = getRanking(remoteJid, now).slice(0, 10);
+        const ranking = getRanking(remoteJid, now);
         if (!ranking.length) return sendReply(`🏆 Ninguém joga RPG ainda! Seja o primeiro: *${p}r cacar* 🐗`);
-        const lines = ranking.map(
-          ({ hero, power }, index) =>
-            `${MEDALS[index] || `*${index + 1}.*`} ${at(hero.jogador)} · Nv.${hero.level} · 💪 ${fmt(power)} · 🏆 ${hero.pvp.vitorias}V`,
-        );
-        return sendReply(
-          `🏆 *RANKING DO RPG* 🏆\n${DIV}\n${lines.join("\n")}\n${DIV}\n💪 _Poder = Nível×100 + ATK + DEF_`,
-          ranking.map(({ hero }) => hero.jogador),
-        );
+
+        // Pódio visual: top 3 em carrossel, com a figurinha do herói em cada card.
+        const top3 = ranking.slice(0, 3);
+        let podiumSent = false;
+        try {
+          const cards = [];
+          for (let i = 0; i < top3.length; i++) {
+            const { hero, power } = top3[i];
+            const stats = statsOf(hero, now);
+            if (!stats.pet.pet) throw new Error("herói sem arte");
+
+            const account = getAccount(remoteJid, hero.jogador, now);
+            const image = await sharp(
+              Buffer.from(
+                buildHeroSvg({
+                  pet: stats.pet.pet,
+                  weapon: hero.weapon,
+                  armor: hero.armor,
+                  shield: account.shielded,
+                  divine: account.divineShielded,
+                  champion: i === 0,
+                  pose: i === 0 ? "vitoria" : "normal",
+                  heroLevel: hero.level,
+                }),
+              ),
+            )
+              .resize(512, 512)
+              .png()
+              .toBuffer();
+
+            cards.push({
+              title: `${MEDALS[i]} ${stats.pet.pet.nome} · Nv.${hero.level}`,
+              image,
+              caption: `👤 @${onlyNumbers(hero.jogador)}\n💪 Poder *${fmt(power)}* · 🏆 ${hero.pvp.vitorias}V`,
+              buttons: [
+                {
+                  name: "quick_reply",
+                  buttonParamsJson: JSON.stringify({ display_text: "⚔️ Meu RPG", id: `${p}r` }),
+                },
+              ],
+            });
+          }
+
+          await socket.sendMessage(
+            remoteJid,
+            {
+              text: "🏆 *PÓDIO DO RPG* 🏆",
+              footer: "💪 Poder = Nível×100 + ATK + DEF",
+              cards,
+              mentions: top3.map(({ hero }) => hero.jogador),
+              viewOnce: true,
+            },
+            { quoted: JSON.parse(JSON.stringify(webMessage)) },
+          );
+          podiumSent = true;
+        } catch (error) {
+          console.error("[rpg] carrossel do rank falhou:", error?.message || error);
+        }
+
+        // Carrossel não saiu (arte falhou/WhatsApp recusou): manda o rank em texto.
+        if (!podiumSent) {
+          const lines = ranking
+            .slice(0, 10)
+            .map(
+              ({ hero, power }, index) =>
+                `${MEDALS[index] || `*${index + 1}.*`} ${at(hero.jogador)} · Nv.${hero.level} · 💪 ${fmt(power)} · 🏆 ${hero.pvp.vitorias}V`,
+            );
+          return sendReply(
+            `🏆 *RANKING DO RPG* 🏆\n${DIV}\n${lines.join("\n")}\n${DIV}\n💪 _Poder = Nível×100 + ATK + DEF_`,
+            ranking.slice(0, 10).map(({ hero }) => hero.jogador),
+          );
+        }
+
+        // Pódio saiu: completa com o 4º em diante, pra não perder o resto do rank.
+        if (ranking.length > 3) {
+          const rest = ranking
+            .slice(3, 10)
+            .map(
+              ({ hero, power }, index) =>
+                `*${index + 4}.* ${at(hero.jogador)} · Nv.${hero.level} · 💪 ${fmt(power)} · 🏆 ${hero.pvp.vitorias}V`,
+            );
+          return sendReply(`📋 *Resto do rank:*\n${rest.join("\n")}`, ranking.slice(3, 10).map(({ hero }) => hero.jogador));
+        }
+
+        return;
       }
 
       default:
