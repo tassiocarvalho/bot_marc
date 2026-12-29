@@ -23,6 +23,7 @@ import { shouldBlockMessage } from "../services/subscription.js";
 import { customMiddleware } from "./customMiddleware.js";
 import { messageHandler } from "./messageHandler.js";
 import { recordMessageEnvelope } from "../utils/messageEnvelopeRegistry.js";
+import { rememberMessage } from "../utils/mediaMessageCache.js";
 import { hasPaymentMessage } from "../utils/paymentMessage.js";
 import { handleAfkReferences } from "./afkHandler.js";
 import { onGroupParticipantsUpdate } from "./onGroupParticipantsUpdate.js";
@@ -80,6 +81,11 @@ export async function onMessagesUpsert({ socket, messages, startProcess }) {
     try {
       const remoteJid = webMessage?.key?.remoteJid;
       const emGrupo = !!remoteJid && isGroup(remoteJid);
+
+      // Guarda a mensagem original se tiver mídia (inclusive visualização
+      // única): a cópia citada perde as chaves de download, então o /s numa
+      // visualização única recupera a original daqui pelo stanzaId.
+      rememberMessage(webMessage);
 
       // Jokenpo: a escolha secreta chega no privado e e aceita mesmo de
       // numeros fora do allowlist, mas so de quem esta numa partida.

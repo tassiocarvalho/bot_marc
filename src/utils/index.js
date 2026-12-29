@@ -19,6 +19,7 @@ import {
   TEMP_DIR,
 } from "../config.js";
 import { errorLog } from "./logger.js";
+import { getRememberedContent } from "./mediaMessageCache.js";
 
 export function question(message) {
   const rl = readline.createInterface({
@@ -295,10 +296,27 @@ export function getExtensionFromMimeType(mimeType, fallback = "bin") {
 }
 
 export async function download(webMessage, fileName, context, extension) {
-  const content = getContent(webMessage, context);
+  let content = getContent(webMessage, context);
 
   if (!content) {
     return null;
+  }
+
+  // Visualização única citada: a cópia quoted vem sem url/directPath (o
+  // WhatsApp remove as chaves). Recupera a mensagem original do cache de mídia
+  // pelo stanzaId pra conseguir baixar.
+  if (!content.directPath && !content.url) {
+    const contextInfo =
+      webMessage?.message?.extendedTextMessage?.contextInfo;
+    const recovered = getRememberedContent(
+      webMessage?.key?.remoteJid,
+      contextInfo?.stanzaId,
+      context,
+    );
+
+    if (recovered) {
+      content = recovered;
+    }
   }
 
   const stream = await downloadContentFromMessage(content, context);
