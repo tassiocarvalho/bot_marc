@@ -573,6 +573,29 @@ const normalizeNativeFlowButton = (button, index) => {
     if (hasOptionalProperty(message, 'sections')`
     );
 
+    // Marcação (@fulano) por card do carrossel: sem contextInfo no próprio card,
+    // o WhatsApp mostra o número cru em vez do nome. Cada card aceita `mentions`.
+    contents = replaceAllOptional(
+        contents,
+        `                nativeFlowMessage: WAProto.Message.InteractiveMessage.NativeFlowMessage.fromObject({
+                    buttons: (buttons || []).map(normalizeNativeFlowButton)
+                })
+            };
+            return msg;`,
+        `                nativeFlowMessage: WAProto.Message.InteractiveMessage.NativeFlowMessage.fromObject({
+                    buttons: (buttons || []).map(normalizeNativeFlowButton)
+                })
+            };
+            const slideMentions = slide.mentions || slide.contextInfo?.mentionedJid;
+            if (slideMentions?.length || slide.contextInfo) {
+                msg.contextInfo = {
+                    ...(slide.contextInfo || {}),
+                    ...(slideMentions?.length ? { mentionedJid: slideMentions } : {})
+                };
+            }
+            return msg;`,
+    );
+
     // Figurinha com som chega embrulhada em audioStickerMessage (campo 134,
     // ensinado ao proto por src/utils/audioStickerProto.js). Sem desembrulhar,
     // o envio sai sem mediatype=sticker e o servidor descarta.

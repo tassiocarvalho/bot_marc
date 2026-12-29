@@ -1250,6 +1250,7 @@ ${goldLine}
               title: `${MEDALS[i]} ${stats.pet.pet.nome} · Nv.${hero.level}`,
               image,
               caption: `👤 @${onlyNumbers(hero.jogador)}\n💪 Poder *${fmt(power)}* · 🏆 ${hero.pvp.vitorias}V`,
+              mentions: [hero.jogador],
               buttons: [
                 {
                   name: "quick_reply",
