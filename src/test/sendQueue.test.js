@@ -21,13 +21,13 @@ describe("sendQueue: fila de envio", () => {
     assert.equal(socket.__sendQueueInstalled, true);
   });
 
-  it("serializa envios concorrentes na ordem de chegada", async () => {
+  it("serializa e ordena os envios do MESMO chat", async () => {
     let active = 0;
     const order = [];
     const socket = {
-      sendMessage: async (label) => {
+      sendMessage: async (_jid, label) => {
         active++;
-        assert.equal(active, 1, "dois envios rodaram ao mesmo tempo");
+        assert.equal(active, 1, "dois envios do mesmo chat ao mesmo tempo");
         await new Promise((r) => setTimeout(r, 5));
         order.push(label);
         active--;
@@ -37,12 +37,35 @@ describe("sendQueue: fila de envio", () => {
     installSendQueue(socket, fast);
 
     await Promise.all([
-      socket.sendMessage("a"),
-      socket.sendMessage("b"),
-      socket.sendMessage("c"),
+      socket.sendMessage("grupo@x", "a"),
+      socket.sendMessage("grupo@x", "b"),
+      socket.sendMessage("grupo@x", "c"),
     ]);
 
     assert.deepEqual(order, ["a", "b", "c"]);
+  });
+
+  it("deixa chats diferentes correrem em paralelo", async () => {
+    let active = 0;
+    let maxActive = 0;
+    const socket = {
+      sendMessage: async (_jid, label) => {
+        active++;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((r) => setTimeout(r, 10));
+        active--;
+        return label;
+      },
+    };
+    installSendQueue(socket, fast);
+
+    await Promise.all([
+      socket.sendMessage("grupoA", "a"),
+      socket.sendMessage("grupoB", "b"),
+      socket.sendMessage("grupoC", "c"),
+    ]);
+
+    assert.ok(maxActive > 1, "chats diferentes deveriam rodar em paralelo");
   });
 
   it("repete quando dá rate-overlimit e no fim entrega", async () => {

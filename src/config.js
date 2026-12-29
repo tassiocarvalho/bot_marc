@@ -45,8 +45,11 @@ export const ASSETS_DIR = path.resolve(__dirname, "..", "assets");
 // Diretório de arquivos temporários.
 export const TEMP_DIR = path.resolve(__dirname, "..", "assets", "temp");
 
-// Timeout em milissegundos por evento (evita banimento).
-export const TIMEOUT_IN_MILLISECONDS_BY_EVENT = 500;
+// Dwell do indicador "digitando/gravando" antes de enviar (ms). Só controla
+// por quanto tempo o "digitando..." aparece — o anti-banimento de verdade é a
+// fila de envio (sendQueue), que limita a taxa. 150ms já mostra o indicador
+// sem pesar na latência de cada resposta.
+export const TIMEOUT_IN_MILLISECONDS_BY_EVENT = 150;
 
 // Duracao maxima (em minutos) aceita nos comandos de download.
 export const MAX_DOWNLOAD_DURATION_IN_MINUTES = 12;

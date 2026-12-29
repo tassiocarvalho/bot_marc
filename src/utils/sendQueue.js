@@ -19,8 +19,9 @@
  */
 import { infoLog } from "./logger.js";
 
-// Espaçamento mínimo entre dois envios (ms). ~3 msg/s é bem abaixo do limite.
-const MIN_GAP_MS = 300;
+// Espaçamento mínimo entre o INÍCIO de dois envios (ms), global. ~5 msg/s,
+// ainda abaixo do limite do WhatsApp e com retry de reserva.
+const MIN_GAP_MS = 200;
 // Tentativas por envio quando o erro é temporário (rate-overlimit/timeout).
 const MAX_RETRIES = 4;
 // Espera base entre tentativas; cresce a cada tentativa (2s, 4s, 6s...).
@@ -67,23 +68,28 @@ export function installSendQueue(socket, options = {}) {
 
   const original = socket.sendMessage.bind(socket);
 
-  // Corrente de promessas: cada envio só começa quando o anterior termina.
-  let chain = Promise.resolve();
-  let lastSentAt = 0;
+  // Limitador de taxa GLOBAL: espaça o início de qualquer envio (de qualquer
+  // chat) em gapMs. É isto que evita o rate-overlimit, independente de quantos
+  // chats enviam ao mesmo tempo. Reserva "fatias de tempo" em sequência.
+  let nextSlot = 0;
+  const reserveSlot = async () => {
+    const now = Date.now();
+    const start = Math.max(now, nextSlot);
+    nextSlot = start + gapMs;
+    const wait = start - now;
+    if (wait > 0) {
+      await sleep(wait);
+    }
+  };
 
   const runSend = async (args) => {
-    // Espaça do envio anterior pra não disparar rajada.
-    const since = Date.now() - lastSentAt;
-    if (since < gapMs) {
-      await sleep(gapMs - since);
-    }
-
     let lastError;
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      // Cada tentativa pega sua própria fatia global de tempo.
+      await reserveSlot();
+
       try {
-        const result = await original(...args);
-        lastSentAt = Date.now();
-        return result;
+        return await original(...args);
       } catch (error) {
         lastError = error;
 
@@ -100,24 +106,42 @@ export function installSendQueue(socket, options = {}) {
       }
     }
 
-    lastSentAt = Date.now();
     throw lastError;
   };
 
+  // Uma corrente por chat (jid = 1º argumento). Envios do MESMO chat ficam em
+  // ordem (⏳ antes do resultado); chats diferentes correm em paralelo, só
+  // limitados pelo rate limiter global. Assim um comando pesado num grupo não
+  // segura as respostas dos outros grupos.
+  const chains = new Map();
+  const keyOf = (args) =>
+    typeof args[0] === "string" && args[0] ? args[0] : "__default__";
+
   socket.sendMessage = (...args) => {
-    // Encadeia na fila; `then(fn, fn)` garante que roda mesmo se o anterior
-    // falhou, e o `.catch` abaixo impede que um erro quebre a corrente toda.
-    const resultPromise = chain.then(
+    const key = keyOf(args);
+    const prev = chains.get(key) || Promise.resolve();
+
+    // `then(fn, fn)` garante que roda mesmo se o anterior do chat falhou.
+    const resultPromise = prev.then(
       () => runSend(args),
       () => runSend(args),
     );
 
-    chain = resultPromise.catch(() => {});
+    // Guarda a corrente "silenciada" e limpa o mapa quando o chat esvazia,
+    // pra não vazar memória com um jid por grupo pra sempre.
+    const silenced = resultPromise.catch(() => {});
+    chains.set(key, silenced);
+    silenced.finally(() => {
+      if (chains.get(key) === silenced) {
+        chains.delete(key);
+      }
+    });
+
     return resultPromise;
   };
 
   socket.__sendQueueInstalled = true;
-  infoLog("[sendQueue] Fila de envio instalada (anti rate-overlimit).");
+  infoLog("[sendQueue] Fila de envio instalada (anti rate-overlimit, por chat).");
 
   return socket;
 }

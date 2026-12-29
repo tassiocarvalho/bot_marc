@@ -197,8 +197,11 @@ export async function dynamicCommand(paramsHandler, startProcess) {
     reactionState.reacted = false;
   }
 
+  // Fire-and-forget: a reação ⏳ entra na corrente do chat (fica ordenada antes
+  // do resultado), mas NÃO seguramos o processamento esperando ela sair. Isso
+  // tira ~1 envio do caminho crítico de todo comando.
   if (rawReact) {
-    await rawReact("⏳");
+    rawReact("⏳").catch(() => {});
   }
 
   try {
@@ -209,7 +212,7 @@ export async function dynamicCommand(paramsHandler, startProcess) {
     });
 
     if (rawReact && reactionState && !reactionState.reacted) {
-      await rawReact("✅");
+      rawReact("✅").catch(() => {});
     }
   } catch (error) {
     if (badMacHandler.handleError(error, `command:${command?.name}`)) {
