@@ -123,6 +123,31 @@ export default {
         `Você ainda não tem um pet neste grupo! 🐾\nAdote com *${prefix}pet adotar gato* ou *${prefix}pet adotar cachorro*`
       );
 
+    // Botões de atalho: tocar faz o mesmo que digitar /pet <ação>.
+    // O buttonId vira o texto do comando quando a pessoa toca (native flow).
+    const petActionButtons = [
+      { buttonId: `${prefix}pet comer`, buttonText: { displayText: "🍗 Comer" } },
+      { buttonId: `${prefix}pet brincar`, buttonText: { displayText: "🧶 Brincar" } },
+      { buttonId: `${prefix}pet passear`, buttonText: { displayText: "🌳 Passear" } },
+    ];
+
+    /**
+     * Igual ao sendReply (cita a mensagem e assina com o emoji do bot), mas
+     * acrescenta os botões de atalho do pet. Recebe o texto já pronto.
+     */
+    const sendPetReply = (text, mentions) =>
+      socket.sendMessage(
+        remoteJid,
+        {
+          text: `${BOT_EMOJI} ${text}`,
+          footer: "🐾 Toque num botão pra cuidar do seu pet",
+          buttons: petActionButtons,
+          viewOnce: true,
+          ...(mentions?.length ? { mentions } : {}),
+        },
+        { quoted: JSON.parse(JSON.stringify(webMessage)) }
+      );
+
     const sendPetSticker = async (pet, mood) => {
       let file = null;
       try {
@@ -208,7 +233,7 @@ export default {
         }
       }
 
-      return sendReply(fix(result.text) + goldNote + rpgNote + levelUpNote);
+      return sendPetReply(fix(result.text) + goldNote + rpgNote + levelUpNote);
     };
 
     if (ACTION_ALIASES[action]) {
@@ -252,7 +277,7 @@ export default {
 
         const { pet } = result;
         await sendPetSticker(pet, "amor");
-        return sendReply(
+        return sendPetReply(
           `🎉 @${onlyNumbers(owner)} adotou ${SPECIES[species].emoji} *${pet.nome}* (${SPECIES[species].label.toLowerCase()} ${pet.cor})!
 ${SPECIES[species].sound}! 💕 Você ganhou *10 pts* de boas-vindas.
 
@@ -340,7 +365,10 @@ Veja tudo em *${prefix}pet ajuda*`,
     }
 
     await sendPetSticker(pet, moodOf(pet));
-    const header = targetId === owner ? "" : `🔎 Pet de @${onlyNumbers(targetId)}\n\n`;
-    return sendReply(header + describePet(pet), [targetId]);
+    // Pet próprio: mostra os botões de atalho. Pet de outro: só o cartão (não dá pra cuidar).
+    if (targetId === owner) {
+      return sendPetReply(describePet(pet), [targetId]);
+    }
+    return sendReply(`🔎 Pet de @${onlyNumbers(targetId)}\n\n` + describePet(pet), [targetId]);
   },
 };
