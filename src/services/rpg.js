@@ -1795,12 +1795,14 @@ export function equippedRod(groupId, playerId, now = Date.now()) {
 // ───────────────────────── PET ↔ RPG ─────────────────────────
 /** Recompensa do RPG por cuidar do pet (/pet). Só pra quem já joga RPG. */
 export const PET_RPG = {
-  xpMin: 12, // XP mínimo pro herói por cuidado
-  xpMax: 28, // XP máximo
-  goldMin: 8, // ouro extra mínimo pra quem tem pet
-  goldMax: 25, // ouro extra máximo
-  treasureChance: 0.22, // /pet passear: achar tesouro raro (1k+)
-  itemChance: 0.25, // /pet comer: ganhar item bom
+  xpMin: 20, // XP mínimo pro herói por cuidado
+  xpMax: 45, // XP máximo
+  goldMin: 20, // ouro extra mínimo pra quem tem pet
+  goldMax: 60, // ouro extra máximo
+  treasureChance: 0.35, // /pet passear: achar tesouro raro (1k+)
+  treasureChanceBath: 0.2, // /pet banho: às vezes acha tesouro também
+  itemChance: 0.35, // /pet comer: ganhar item bom
+  itemChancePlay: 0.22, // /pet brincar: às vezes traz um item também
 };
 
 // Tesouros caros (1k+) que o pet pode achar no passeio — mais valioso = mais raro.
@@ -1834,16 +1836,22 @@ export function petRpgReward(groupId, playerId, action, petLevel = 1, now = Date
   const levelBefore = hero.level;
   const levelsUp = gainXp(hero, xp);
 
+  // Passeio acha tesouro mais fácil; banho também pode achar (mais raro).
+  const treasureChance =
+    action === "passear" ? PET_RPG.treasureChance : action === "banho" ? PET_RPG.treasureChanceBath : 0;
   let treasure = null;
-  if (action === "passear" && random() < PET_RPG.treasureChance) {
+  if (treasureChance && random() < treasureChance) {
     const chosen = weightedPick(PET_TREASURE_POOL);
     const t = TREASURES[chosen.id];
     hero.tesouros[t.id] = (hero.tesouros[t.id] || 0) + 1;
     treasure = { id: t.id, name: t.name, emoji: t.emoji, sell: t.sell };
   }
 
+  // Comer traz item bom; brincar também pode trazer (mais raro).
+  const itemChance =
+    action === "comer" ? PET_RPG.itemChance : action === "brincar" ? PET_RPG.itemChancePlay : 0;
   let item = null;
-  if (action === "comer" && random() < PET_RPG.itemChance) {
+  if (itemChance && random() < itemChance) {
     const chosen = weightedPick(PET_ITEM_POOL);
     const i = ITEMS[chosen.id];
     hero.inventory[i.id] = (hero.inventory[i.id] || 0) + 1;
@@ -1865,6 +1873,46 @@ export function petRpgReward(groupId, playerId, action, petLevel = 1, now = Date
     unlocked: unlockedBetween(levelBefore, hero.level),
     treasure,
     item,
+  };
+}
+
+/** Prêmio GRANDE do RPG quando o pet sobe de nível: muito XP e muito ouro pro herói. */
+export const PET_LEVELUP_RPG = {
+  xpPerLevel: 90, // XP no herói por nível que o pet subiu
+  xpPerPetLevel: 12, // + um tico por nível atual do pet
+  goldMin: 150, // ouro base mínimo
+  goldMax: 400, // ouro base máximo
+  goldPerPetLevel: 50, // + ouro por nível atual do pet
+};
+
+/**
+ * Pet subiu de nível e o dono joga RPG? O herói comemora junto: ganha muito XP
+ * e muito ouro (fora do teto de PvE). Quem não tem ficha recebe null.
+ *
+ * @param {number} petLevel  nível que o pet alcançou
+ * @param {number} levelsGained quantos níveis subiu de uma vez (>=1)
+ */
+export function petLevelUpRpgReward(groupId, playerId, petLevel = 1, levelsGained = 1, now = Date.now()) {
+  const hero = loadHero(groupId, playerId, now);
+  if (!hero) return null;
+
+  const levels = Math.max(1, levelsGained);
+  const xp = PET_LEVELUP_RPG.xpPerLevel * levels + PET_LEVELUP_RPG.xpPerPetLevel * (petLevel || 1);
+  const levelBefore = hero.level;
+  const levelsUp = gainXp(hero, xp);
+  saveHero(hero);
+
+  const gold =
+    randInt(PET_LEVELUP_RPG.goldMin, PET_LEVELUP_RPG.goldMax) + PET_LEVELUP_RPG.goldPerPetLevel * (petLevel || 1);
+  const total = addGold(groupId, playerId, gold);
+
+  return {
+    xp,
+    gold,
+    total,
+    levelsUp,
+    level: hero.level,
+    unlocked: unlockedBetween(levelBefore, hero.level),
   };
 }
 

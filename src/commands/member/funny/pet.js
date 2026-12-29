@@ -28,7 +28,7 @@ import {
   titleFor,
   wakeUp,
 } from "../../../services/pet.js";
-import { petRpgReward } from "../../../services/rpg.js";
+import { petLevelUpRpgReward, petRpgReward } from "../../../services/rpg.js";
 import { addStickerMetadata } from "../../../services/sticker.js";
 import { isActiveRpgGroup } from "../../../utils/database.js";
 import { onlyNumbers } from "../../../utils/index.js";
@@ -37,7 +37,7 @@ import { getSenderPlayerId, resolvePlayerId, splitWords } from "../../../utils/p
 const MEDALS = ["🥇", "🥈", "🥉"];
 
 // Fração dos pontos ganhos com o pet que também vira gold do grupo.
-const PET_GOLD_RATE = 0.5;
+const PET_GOLD_RATE = 0.8;
 
 const ACTION_ALIASES = {
   comer: "comer", alimentar: "comer", comida: "comer", racao: "comer", ração: "comer",
@@ -73,13 +73,16 @@ Adote um gatinho ou cachorrinho, cuide dele e suba no ranking!
 • Sem energia ou com muita fome, não brinca nem passeia
 • O pet sente fome, sono e sujeira com o tempo, até offline!
 
-⭐ *Como ganhar pontos:*
+⭐ *Como ganhar pontos e gold:*
 • Cada cuidado dá pontos e XP e volta a render depois de:
    🍗 4h · 🧶 3h · 💕 1h · 🛁 12h · 🌳 6h · 😴 8h
 • Antes disso o cuidado funciona, só não dá pontos
 • Pet com tudo acima de 70% rende *x2* pontos
 • Pet largado (algo em 10% ou menos) rende só metade
-• Subir de nível dá bônus · Nv.5 ganha laço/bandana, Nv.10 coroa 👑
+• 🪙 Parte dos pontos vira *gold* do grupo!
+• ✨ No passeio, banho e brincadeira ele pode *achar coisinhas* (+pts)
+• 🎉 Subir de nível dá *MUITO* ponto e gold · Nv.5 laço/bandana, Nv.10 coroa 👑
+• ⚔️ Joga RPG? Cuidar dá XP/ouro ao herói, e quando o pet upa o prêmio é GRANDE!
 
 🐱 Cores de gato: ${colorsOf("gato").join(", ")}
 🐶 Cores de cachorro: ${colorsOf("cachorro").join(", ")}`;
@@ -194,7 +197,18 @@ export default {
         if (reward) rpgNote = petRewardText(reward);
       }
 
-      return sendReply(fix(result.text) + goldNote + rpgNote);
+      // Pet subiu de nível? Festa dupla: muito gold/XP no pet (já no texto) e,
+      // pra quem joga RPG, um prêmio GRANDE de XP e ouro no herói também.
+      let levelUpNote = "";
+      if (result.leveledUp > 0 && isActiveRpgGroup(remoteJid)) {
+        const lu = petLevelUpRpgReward(remoteJid, owner, result.newLevel || result.pet?.nivel || 1, result.leveledUp);
+        if (lu) {
+          levelUpNote = `\n\n🎊 *PET UPOU!* O RPG comemorou junto: +${lu.xp} XP e +${lu.gold} 🪙 pro seu herói! (total: ${lu.total})`;
+          if (lu.levelsUp) levelUpNote += `\n⬆️ E o herói subiu pro *Nv.${lu.level}*!`;
+        }
+      }
+
+      return sendReply(fix(result.text) + goldNote + rpgNote + levelUpNote);
     };
 
     if (ACTION_ALIASES[action]) {

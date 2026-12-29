@@ -23,7 +23,9 @@ import {
   RAID_SELF_PER_DAY,
   TREASURES,
   PET_RPG,
+  PET_LEVELUP_RPG,
   petRpgReward,
+  petLevelUpRpgReward,
   REVIVE_FREE_HP,
   REVIVE_FREE_MS,
   REVIVE_POTION_HP,
@@ -921,7 +923,8 @@ describe("rpg: recompensa por cuidar do pet (pet ↔ RPG)", () => {
     hero(A);
     setRandom(() => 0); // randInt pega o mínimo
     const before = getGold(G, A);
-    const reward = petRpgReward(G, A, "brincar", 1, T);
+    // carinho não tem chance de tesouro/item: testa só o XP/ouro base.
+    const reward = petRpgReward(G, A, "carinho", 1, T);
     assert.equal(reward.xp, PET_RPG.xpMin);
     assert.equal(reward.bonusGold, PET_RPG.goldMin);
     assert.equal(reward.total, before + PET_RPG.goldMin);
@@ -959,5 +962,36 @@ describe("rpg: recompensa por cuidar do pet (pet ↔ RPG)", () => {
     assert.equal(passeio.treasure, null);
     const comida = petRpgReward(G, A, "comer", 1, T);
     assert.equal(comida.item, null);
+  });
+
+  it("banho também pode achar tesouro e brincar também pode trazer item", () => {
+    ready(A);
+    hero(A);
+    setRandom(() => 0); // força todas as chances e o 1º do pool
+    const banho = petRpgReward(G, A, "banho", 1, T);
+    assert.ok(banho.treasure, "banho deveria poder achar tesouro");
+    const brincar = petRpgReward(G, A, "brincar", 1, T);
+    assert.ok(brincar.item, "brincar deveria poder trazer item");
+  });
+
+  it("pet upar dá XP e ouro GRANDES pro herói (quem joga RPG)", () => {
+    ready(A);
+    hero(A);
+    setRandom(() => 0); // randInt pega o mínimo de ouro
+    const before = getGold(G, A);
+    const reward = petLevelUpRpgReward(G, A, 4, 1, T);
+    assert.ok(reward, "deveria recompensar quem tem ficha");
+    assert.equal(reward.xp, PET_LEVELUP_RPG.xpPerLevel + PET_LEVELUP_RPG.xpPerPetLevel * 4);
+    assert.equal(reward.gold, PET_LEVELUP_RPG.goldMin + PET_LEVELUP_RPG.goldPerPetLevel * 4);
+    assert.equal(reward.total, before + reward.gold);
+    // dois níveis de uma vez dão mais XP que um só
+    const um = PET_LEVELUP_RPG.xpPerLevel * 1 + PET_LEVELUP_RPG.xpPerPetLevel * 4;
+    const dois = PET_LEVELUP_RPG.xpPerLevel * 2 + PET_LEVELUP_RPG.xpPerPetLevel * 4;
+    assert.ok(dois > um);
+  });
+
+  it("quem não joga RPG não ganha o prêmio de upar o pet (null)", () => {
+    ready(A); // tem pet/gold, mas sem ficha de herói
+    assert.equal(petLevelUpRpgReward(G, A, 3, 1, T), null);
   });
 });

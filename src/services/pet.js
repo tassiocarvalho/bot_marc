@@ -52,31 +52,87 @@ export const SPECIES = {
  * requires: mínimo de cada status para aguentar a atividade.
  */
 const ACTIONS = {
-  comer: { cooldown: 4 * HOUR, points: 8, xp: 20, mood: "comendo", stat: "fome", fullAt: 95 },
+  comer: { cooldown: 4 * HOUR, points: 15, xp: 40, mood: "comendo", stat: "fome", fullAt: 95 },
   brincar: {
     cooldown: 3 * HOUR,
-    points: 10,
-    xp: 25,
+    points: 20,
+    xp: 50,
     mood: "brincando",
     stat: "felicidade",
     fullAt: 95,
     fun: true,
     requires: { fome: 10, energia: 15 },
   },
-  carinho: { cooldown: 1 * HOUR, points: 3, xp: 8, mood: "amor", stat: "felicidade", fullAt: 95, fun: true },
-  banho: { cooldown: 12 * HOUR, points: 8, xp: 20, mood: "banho", stat: "limpeza", fullAt: 90 },
+  carinho: { cooldown: 1 * HOUR, points: 6, xp: 16, mood: "amor", stat: "felicidade", fullAt: 95, fun: true },
+  banho: { cooldown: 12 * HOUR, points: 16, xp: 40, mood: "banho", stat: "limpeza", fullAt: 90 },
   passear: {
     cooldown: 6 * HOUR,
-    points: 15,
-    xp: 35,
+    points: 28,
+    xp: 70,
     mood: "passeio",
     stat: "felicidade",
     fullAt: 95,
     fun: true,
     requires: { fome: 15, energia: 25 },
   },
-  dormir: { cooldown: 8 * HOUR, points: 5, xp: 10, mood: "sono", stat: "energia", fullAt: 90 },
+  dormir: { cooldown: 8 * HOUR, points: 10, xp: 22, mood: "sono", stat: "energia", fullAt: 90 },
 };
+
+/**
+ * Achados divertidos: no passeio, banho e brincadeira o pet pode achar coisinhas
+ * que dão pontos extras (só quando a ação está valendo pontos, pra não farmar).
+ */
+const FINDS = {
+  passear: {
+    chance: 0.55,
+    min: 15,
+    max: 45,
+    items: [
+      "🦴 um osso enterrado",
+      "🪙 umas moedas no chão",
+      "🎾 uma bolinha novinha",
+      "🧦 uma meia perdida",
+      "🍖 um petisco caído",
+      "🦋 perseguiu uma borboleta",
+      "🪺 um ninho vazio pra bisbilhotar",
+      "🐌 fez amizade com um caramujo",
+    ],
+  },
+  banho: {
+    chance: 0.45,
+    min: 12,
+    max: 35,
+    items: [
+      "🦆 um patinho de borracha",
+      "💍 um anelzinho no ralo",
+      "🐚 uma conchinha",
+      "🫧 fez bolhas gigantes",
+      "🧼 um sabonete bem cheiroso",
+      "🪥 uma escovinha perdida",
+    ],
+  },
+  brincar: {
+    chance: 0.5,
+    min: 12,
+    max: 35,
+    items: [
+      "🧸 um ursinho esquecido",
+      "🪀 um ioiô",
+      "🎈 um balão",
+      "🧶 um novelo mágico",
+      "🏀 acertou a cesta de primeira",
+      "🪁 uma pipa no quintal",
+    ],
+  },
+};
+
+/** Sorteia um achado para a ação (ou null). Dá pontos extras e uma frase fofa. */
+function rollFind(action) {
+  const find = FINDS[action];
+  if (!find || Math.random() >= find.chance) return null;
+  const bonus = find.min + Math.floor(Math.random() * (find.max - find.min + 1));
+  return { bonus, note: `\n✨ Achou ${pick(find.items)}! *+${bonus} pts* extras` };
+}
 
 const FULL_MESSAGES = {
   comer: (name) => `🤰 ${name} está de barriga cheia! Volte mais tarde.`,
@@ -372,9 +428,13 @@ function addXp(pet, amount) {
   pet.nivel = levelFromXp(pet.xp).level;
 
   if (pet.nivel > before) {
-    const bonus = 10 * pet.nivel;
+    // Subir de nível dá MUITO ponto (que vira ouro) — e quanto maior o nível, maior o prêmio.
+    let bonus = 0;
+    for (let lvl = before + 1; lvl <= pet.nivel; lvl++) bonus += 30 * lvl + 40;
     pet.pontos += bonus;
-    return `\n\n🎉 *SUBIU DE NÍVEL!* ${pet.nome} agora é nível *${pet.nivel}* (${titleFor(pet.nivel)}) · +${bonus} pts`;
+    const levels = pet.nivel - before;
+    const extra = levels > 1 ? ` (subiu ${levels} níveis de uma vez! 🚀)` : "";
+    return `\n\n🎉 *SUBIU DE NÍVEL!* ${pet.nome} agora é nível *${pet.nivel}* (${titleFor(pet.nivel)})${extra} · +${bonus} pts 🤑`;
   }
   return "";
 }
@@ -445,11 +505,6 @@ export function doAction(groupId, ownerId, action, now = Date.now()) {
       text = isCat
         ? `🧶 ${name} caçou o novelo pela casa toda!`
         : `🎾 ${name} buscou a bolinha 10 vezes seguidas!`;
-      if (paysReward && Math.random() < 0.2) {
-        const bonus = 5 + Math.floor(Math.random() * 11);
-        points += bonus;
-        text += `\n✨ Achou um brinquedo perdido! +${bonus} pts extras`;
-      }
       break;
 
     case "carinho":
@@ -473,12 +528,9 @@ export function doAction(groupId, ownerId, action, now = Date.now()) {
       s.energia = clamp(s.energia - 20);
       s.fome = clamp(s.fome - 10);
       s.limpeza = clamp(s.limpeza - 15);
-      const found = paysReward ? Math.floor(Math.random() * 16) : 0;
-      points += found;
       text = isCat
         ? `🌳 ${name} passeou de coleira (contrariado) e espiou uns passarinhos!`
         : `🌳 ${name} cheirou todos os postes da rua e fez 3 amigos!`;
-      if (found) text += `\n🪙 Achou ${found} pts no caminho!`;
       break;
     }
 
@@ -495,7 +547,15 @@ export function doAction(groupId, ownerId, action, now = Date.now()) {
 
   pet.contagem[action] = (pet.contagem[action] || 0) + 1;
 
+  let leveledUp = 0;
   if (paysReward) {
+    // Achado divertido (passeio/banho/brincadeira): pontos extras e uma frase fofa.
+    const find = rollFind(action);
+    if (find) {
+      points += find.bonus;
+      text += find.note;
+    }
+
     const multiplier = careMultiplier(pet);
     const earned = Math.max(1, Math.round(points * multiplier));
     pet.pontos += earned;
@@ -504,13 +564,16 @@ export function doAction(groupId, ownerId, action, now = Date.now()) {
     const bonusNote =
       multiplier > 1 ? " _(x2 pet bem cuidado!)_" : multiplier < 1 ? " _(metade: pet largado 😿)_" : "";
     text += `\n\n⭐ +${earned} pts${bonusNote}`;
+
+    const lvlBefore = pet.nivel;
     text += addXp(pet, config.xp);
+    leveledUp = pet.nivel - lvlBefore;
   } else {
     text += `\n\n⏳ Sem pontos desta vez: *${action}* volta a render em ${formatWait(rewardWait)}.`;
   }
 
   savePet(pet);
-  return { pet, mood: config.mood, text, earned: pet.pontos - pontosAntes };
+  return { pet, mood: config.mood, text, earned: pet.pontos - pontosAntes, leveledUp, newLevel: pet.nivel };
 }
 
 export function wakeUp(groupId, ownerId, now = Date.now()) {
@@ -543,10 +606,12 @@ export function claimDaily(groupId, ownerId, now = Date.now()) {
   pet.diario.sequencia = pet.diario.ultimo === yesterday ? pet.diario.sequencia + 1 : 1;
   pet.diario.ultimo = today;
 
-  const earned = Math.min(50, 15 + pet.diario.sequencia * 5);
+  const earned = Math.min(120, 30 + pet.diario.sequencia * 12);
   pet.pontos += earned;
   pet.status.felicidade = clamp(pet.status.felicidade + 10);
-  const levelUp = addXp(pet, 20);
+  const lvlBefore = pet.nivel;
+  const levelUp = addXp(pet, 40);
+  const leveledUp = pet.nivel - lvlBefore;
   const giver = isSleeping(pet, now) ? "deixou antes de dormir" : "te deu";
 
   savePet(pet);
@@ -555,6 +620,8 @@ export function claimDaily(groupId, ownerId, now = Date.now()) {
     mood: moodWhileAwake(pet, now, "amor"),
     text: `🎁 *Presente diário!* ${pet.nome} ${giver} *+${earned} pts*\n🔥 Sequência: ${pet.diario.sequencia} dia(s) — volte amanhã pra ganhar mais!${levelUp}`,
     earned: pet.pontos - pontosAntes,
+    leveledUp,
+    newLevel: pet.nivel,
   };
 }
 
