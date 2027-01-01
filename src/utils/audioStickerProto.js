@@ -154,8 +154,32 @@ function addMessageField(Type, { key, fieldNumber, SubType }) {
   };
 }
 
+/**
+ * A partir da Baileys 7.4 o proto já conhece `audioStickerMessage` (134) e
+ * `StickerMessage.audioMessage` (26) nativamente. Nesse caso, embrulhar
+ * encode/decode escreveria o campo de novo e DUPLICARIA os bytes, corrompendo
+ * a figurinha com som. Detecta o suporte nativo para não fazer nada.
+ */
+function protoAlreadySupportsAudioSticker() {
+  try {
+    const message = proto.Message.fromObject({
+      audioStickerMessage: { message: {} },
+    });
+    const bytes = proto.Message.encode(message).finish();
+    return proto.Message.decode(bytes).audioStickerMessage != null;
+  } catch {
+    return false;
+  }
+}
+
 export function installAudioStickerProto() {
   if (proto.Message[PATCHED]) {
+    return;
+  }
+
+  // Baileys >= 7.4 já traz os campos nativamente: não embrulhar (evita duplicar bytes).
+  if (protoAlreadySupportsAudioSticker()) {
+    proto.Message[PATCHED] = true;
     return;
   }
 
