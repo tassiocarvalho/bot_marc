@@ -166,6 +166,7 @@ O link pode vir no comando ou na mensagem respondida (responda o link com `/x`).
 | `/gay`, `/corno`, `/lesbica`, `/bolsonarista`, `/petista` | Medidores de 0 a 100% |
 | `/abracar`, `/beijar`, `/socar`, `/matar`, `/lutar`, `/jantar` | Interações com GIF |
 | `/dado` | Jogue um dado e tente acertar |
+| `/festa` | Solta o efeito 🎉 do WhatsApp (responda uma mensagem ou mande sozinho) |
 
 </details>
 

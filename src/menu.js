@@ -110,6 +110,7 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}corno 🐂
 ▢ • ${prefix}dado
 ▢ • ${prefix}dama ♟️
+▢ • ${prefix}festa 🎉
 ▢ • ${prefix}forca 🪢
 ▢ • ${prefix}fuzilar 🪖
 ▢ • ${prefix}gay 🏳️‍🌈
