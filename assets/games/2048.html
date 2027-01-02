@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+body{margin:0;font-family:system-ui,Roboto,sans-serif;color:#fff}
+#card{position:relative;height:400px;padding:8px 0;overflow:hidden;background:radial-gradient(circle at 50% 0,#2b2f55,#12141f 70%)}
+.col{width:256px;margin:0 auto}
+@media(max-width:255px){.col{zoom:.86}}
+header{height:44px;margin-bottom:8px;display:flex;align-items:center;gap:6px}
+h1{margin:0;flex:1;font-size:32px;font-weight:900;letter-spacing:-1px;line-height:1;background:linear-gradient(90deg,#ffd75e,#ff7a59);-webkit-background-clip:text;background-clip:text;color:transparent}
+.box{position:relative;min-width:68px;height:44px;padding:5px 8px;border-radius:10px;background:#ffffff14;text-align:center}
+.box small{display:block;font-size:11px;line-height:14px;color:#c3c7e6}
+.box b{font-size:17px;line-height:20px;font-variant-numeric:tabular-nums}
+#plus{position:absolute;left:0;right:0;top:16px;font-weight:800;color:#7dffb0;opacity:0;pointer-events:none}
+#plus.go{animation:plus .7s ease-out}
+#stage{position:relative;height:256px;margin-bottom:8px}
+#grid{position:absolute;inset:0;border-radius:14px;background:#00000059;touch-action:none}
+.cell,.tile{position:absolute;left:0;top:0;width:54px;height:54px}
+.cell{border-radius:10px;background:#ffffff0f}
+.tile{transition:transform .1s ease-out;will-change:transform}
+.tile i{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:10px;font-style:normal;font-weight:800;font-size:25px}
+.tile.new i{animation:pop .16s ease-out backwards .06s}
+.tile.merge{z-index:2}
+.tile.merge i{animation:bump .2s ease-out}
+.still .tile,.still .tile i{transition:none;animation:none}
+nav{display:flex;gap:5px;height:44px}
+button{font:700 15px system-ui,Roboto,sans-serif;color:#fff;border:0;border-radius:11px;cursor:pointer;touch-action:manipulation}
+nav button{flex:1;display:grid;place-items:center;padding:0;background:#ffffff1f}
+nav button.alt{background:#ffffff0d;color:#c3c7e6}
+nav button:active{background:#ffffff47}
+nav button:disabled{opacity:.35}
+footer{height:24px;padding-top:7px;font-size:12px;line-height:17px;text-align:center;color:#c3c7e6}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#over{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:14px;background:#12141fee;text-align:center}
+#over.on{display:flex;animation:fade .25s}
+#over strong{font-size:28px;font-weight:900}
+#over p{margin:0 0 10px;font-size:15px;color:#d5d8f0}
+#over div{display:flex;gap:8px}
+#over button{height:44px;padding:0 16px;background:#ffffff26}
+#over #main{background:linear-gradient(90deg,#ffc94d,#ff7a59);color:#2a1206}
+#fx{position:absolute;inset:0;width:100%;height:100%;z-index:6;pointer-events:none}
+@keyframes pop{from{transform:scale(0)}}
+@keyframes bump{50%{transform:scale(1.18)}}
+@keyframes fade{from{opacity:0}}
+@keyframes plus{from{opacity:1}to{opacity:0;transform:translateY(-22px)}}
+</style>
+</head>
+<body>
+<div id="card">
+  <div class="col">
+    <header>
+      <h1>2048</h1>
+      <div class="box"><small>Pontos</small><b id="score">0</b><span id="plus"></span></div>
+      <div class="box"><small>Recorde</small><b id="best">0</b></div>
+    </header>
+    <div id="stage">
+      <div id="grid"></div>
+      <div id="over"><strong id="title"></strong><p id="text"></p><div><button id="side"></button><button id="main"></button></div></div>
+    </div>
+    <nav>
+      <button class="alt" id="undo" aria-label="Desfazer"><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10H9"/></svg></button>
+      <button data-d="0" aria-label="Esquerda"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button data-d="1" aria-label="Cima"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
+      <button data-d="3" aria-label="Baixo"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
+      <button data-d="2" aria-label="Direita"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button class="alt" id="again" aria-label="Novo jogo"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/></svg></button>
+    </nav>
+    <footer>Desenvolvido por T.C Rodrigues</footer>
+  </div>
+  <canvas id="fx"></canvas>
+</div>
+<script>
+"use strict";
+const HEIGHT = 400, GOAL = 2048, MAX_UNDO = 30;
+const $ = (id) => document.getElementById(id);
+const gridEl = $("grid");
+const COLORS = {
+  2:["#e9e4f5","#37304f"], 4:["#cfc4f2","#37304f"], 8:["#8fb8ff","#0e2244"], 16:["#4f8dff","#fff"],
+  32:["#22c3c9","#04292b"], 64:["#1fbf75","#032616"], 128:["#b5d93a","#222b02"], 256:["#ffd23f","#3a2a00"],
+  512:["#ff9f33","#3a1c00"], 1024:["#ff6a4d","#2e0700"], 2048:["linear-gradient(135deg,#ffe98a,#ffb300)","#3d2500"]
+};
+
+let tiles = [];      // {v, i, el}   i = linha*4 + coluna
+let leaving = [];    // peças que estão deslizando para dentro de outra
+let score = 0, best = 0, won = false, history = [];
+
+// Casas de cada linha na ordem do movimento (0 esq, 1 cima, 2 dir, 3 baixo).
+function lanes(dir) {
+  return [0,1,2,3].map((a) => [0,1,2,3].map((b) => {
+    const k = dir > 1 ? 3 - b : b;
+    return dir % 2 ? k * 4 + a : a * 4 + k;
+  }));
+}
+
+function values() {
+  const g = Array(16).fill(0);
+  for (const t of tiles) g[t.i] = t.v;
+  return g;
+}
+
+function canMove() {
+  const g = values();
+  return g.some((v, i) => !v || (i % 4 < 3 && v === g[i + 1]) || (i < 12 && v === g[i + 4]));
+}
+
+function place(t) {
+  t.el.style.transform = `translate(${8 + (t.i % 4) * 62}px,${8 + (t.i >> 2) * 62}px)`;
+}
+
+function paint(t, cls) {
+  const face = t.el.firstChild;
+  const [bg, fg] = COLORS[t.v] || ["linear-gradient(135deg,#ff5fd2,#7a3cff)", "#fff"];
+  const size = [25, 25, 24, 20, 16, 13, 11][String(t.v).length - 1] || 10;
+  face.textContent = t.v;
+  face.style.cssText = `background:${bg};color:${fg};font-size:${size}px` +
+    (t.v >= GOAL ? ";box-shadow:0 0 16px #ffc94d99" : "");
+  t.el.className = "tile";
+  if (cls) { void t.el.offsetWidth; t.el.classList.add(cls); }
+}
+
+function addTile(v, i, cls) {
+  const t = { v, i, el: document.createElement("div") };
+  t.el.appendChild(document.createElement("i"));
+  place(t);
+  paint(t, cls);
+  gridEl.appendChild(t.el);
+  tiles.push(t);
+}
+
+function spawn() {
+  const g = values();
+  const free = g.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0);
+  if (free.length) addTile(Math.random() < 0.9 ? 2 : 4, free[Math.floor(Math.random() * free.length)], "new");
+}
+
+function clearLeaving() {
+  for (const t of leaving) t.el.remove();
+  leaving = [];
+}
+
+function snapshot() { return { g: values(), score, won }; }
+function remember(s) { history.push(s); if (history.length > MAX_UNDO) history.shift(); }
+
+function showScore(gain) {
+  $("score").textContent = score;
+  best = Math.max(best, score);
+  $("best").textContent = best;
+  $("undo").disabled = !history.length;
+  if (gain) {
+    const p = $("plus");
+    p.textContent = "+" + gain;
+    p.className = ""; void p.offsetWidth; p.className = "go";
+  }
+}
+
+function isOpen() { return $("over").classList.contains("on"); }
+function closeDialog() { $("over").className = ""; }
+function dialog(title, text, side, onSide, main, onMain) {
+  $("title").textContent = title; $("text").textContent = text;
+  $("side").textContent = side; $("side").onclick = onSide;
+  $("main").textContent = main; $("main").onclick = onMain;
+  $("over").className = "on";
+}
+
+function checkEnd() {
+  if (!canMove()) dialog("Fim de jogo", `Você fez ${score} pontos`, "Desfazer", undo, "Novo jogo", newGame);
+}
+
+function move(dir) {
+  if (isOpen()) return false;
+  clearLeaving();
+  const before = snapshot();
+  const at = Array(16).fill(null);
+  for (const t of tiles) at[t.i] = t;
+  let moved = false, gain = 0;
+
+  for (const lane of lanes(dir)) {
+    let slot = 0, last = null; // last = peça que ainda pode juntar
+    for (const i of lane) {
+      const t = at[i];
+      if (!t) continue;
+      if (last && last.v === t.v) {
+        t.i = last.i; t.gone = true;
+        last.v *= 2; last.merged = true; gain += last.v;
+        last = null; moved = true;
+      } else {
+        const to = lane[slot++];
+        if (to !== t.i) { t.i = to; moved = true; }
+        last = t;
+      }
+      place(t);
+    }
+  }
+  if (!moved) return false;
+
+  gridEl.classList.remove("still");
+  remember(before);
+  leaving = tiles.filter((t) => t.gone);
+  tiles = tiles.filter((t) => !t.gone);
+  for (const t of tiles) if (t.merged) { t.merged = false; paint(t, "merge"); }
+  setTimeout(clearLeaving, 110);
+  spawn();
+  score += gain;
+  showScore(gain);
+
+  if (!won && tiles.some((t) => t.v >= GOAL)) {
+    won = true;
+    confetti();
+    dialog("Você venceu!", "Chegou no 2048. Até onde você vai?", "Novo jogo", newGame, "Continuar", () => { closeDialog(); checkEnd(); });
+  } else checkEnd();
+  return true;
+}
+
+function load(s) {
+  closeDialog();
+  clearLeaving();
+  gridEl.classList.add("still");
+  for (const t of tiles) t.el.remove();
+  tiles = [];
+  s.g.forEach((v, i) => v && addTile(v, i));
+  score = s.score; won = s.won;
+  showScore();
+}
+
+function undo() { if (history.length) load(history.pop()); }
+
+function newGame() {
+  // O jogo anterior vai para o "desfazer": toque sem querer não perde tudo.
+  if (tiles.length) remember(snapshot());
+  load({ g: [], score: 0, won: false });
+  gridEl.classList.remove("still");
+  spawn(); spawn();
+}
+
+function confetti() {
+  const c = $("fx"), x = c.getContext("2d"), r = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  c.width = w * r; c.height = h * r; x.scale(r, r);
+  const bits = Array.from({ length: 90 }, () => ({
+    x: w / 2, y: h * 0.45, a: Math.random() * 6.28, s: 2 + Math.random() * 7, k: 4 + Math.random() * 5,
+    c: ["#ffd75e", "#ff6a4d", "#4f8dff", "#1fbf75", "#ff5fd2"][Math.floor(Math.random() * 5)]
+  }));
+  const start = performance.now();
+  (function frame(now) {
+    const t = Math.max(0, now - start) / 1000;
+    x.clearRect(0, 0, w, h);
+    if (t > 2.2) return;
+    x.globalAlpha = Math.min(1, 2.2 - t);
+    for (const b of bits) {
+      const d = b.s * 40 * (1 - Math.exp(-2 * t));
+      x.save();
+      x.translate(b.x + Math.cos(b.a) * d, b.y + Math.sin(b.a) * d + 130 * t * t);
+      x.rotate(b.a + t * 6);
+      x.fillStyle = b.c;
+      x.fillRect(-b.k / 2, -b.k / 4, b.k, b.k / 2);
+      x.restore();
+    }
+    requestAnimationFrame(frame);
+  })(start);
+}
+
+// Deslizar: responde já no meio do gesto, antes de o WhatsApp tentar rolar a conversa.
+let from = null;
+const begin = (x, y) => { from = { x, y }; };
+const drag = (x, y) => {
+  if (!from) return;
+  const dx = x - from.x, dy = y - from.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 18) return;
+  from = null; // um movimento por gesto
+  move(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 0 : 2) : (dy < 0 ? 1 : 3));
+};
+gridEl.addEventListener("touchstart", (e) => { e.preventDefault(); begin(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+gridEl.addEventListener("touchmove", (e) => { e.preventDefault(); drag(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+gridEl.addEventListener("mousedown", (e) => begin(e.clientX, e.clientY));
+gridEl.addEventListener("mousemove", (e) => e.buttons && drag(e.clientX, e.clientY));
+for (const b of document.querySelectorAll("[data-d]")) b.addEventListener("pointerdown", () => move(+b.dataset.d));
+$("undo").onclick = undo;
+$("again").onclick = newGame;
+
+for (let i = 0; i < 16; i++) {
+  const c = document.createElement("div");
+  c.className = "cell";
+  c.style.transform = `translate(${8 + (i % 4) * 62}px,${8 + (i >> 2) * 62}px)`;
+  gridEl.appendChild(c);
+}
+newGame();
+if (window.AndroidBridge && AndroidBridge.updateSize) AndroidBridge.updateSize(HEIGHT);
+</script>
+</body>
+</html>

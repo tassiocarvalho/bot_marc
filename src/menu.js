@@ -104,6 +104,7 @@ export function menuMessage(groupJid) {
 
 ╭━━⪩ BRINCADEIRAS ⪨━━
 ▢
+▢ • ${prefix}2048 🎮 (só Android)
 ▢ • ${prefix}abracar
 ▢ • ${prefix}beijar
 ▢ • ${prefix}bolsonarista 🇧🇷
