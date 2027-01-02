@@ -5,9 +5,10 @@
  * @author bot_marc
  */
 import { PREFIX } from "../../../config.js";
-import { InvalidParameterError, WarningError } from "../../../errors/index.js";
+import { InvalidParameterError } from "../../../errors/index.js";
 import { read2048Code, send2048 } from "../../../services/game2048.js";
 import { save2048 } from "../../../utils/database.js";
+import { errorLog } from "../../../utils/logger.js";
 import { getSenderPlayerId } from "../../../utils/playerId.js";
 
 export default {
@@ -19,7 +20,18 @@ export default {
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({ socket, remoteJid, webMessage, fullArgs, prefix, sendReply }) => {
+  handle: async ({
+    socket,
+    remoteJid,
+    webMessage,
+    fullArgs,
+    prefix,
+    isGroup,
+    userLid,
+    reactionState,
+    deleteMessage,
+    sendText,
+  }) => {
     // No privado não há participante: o próprio chat identifica a pessoa.
     const playerId = (await getSenderPlayerId(socket, webMessage)) ?? remoteJid;
 
@@ -35,20 +47,30 @@ export default {
     }
 
     const { save, error } = read2048Code(playerId, fullArgs);
-    if (error === "other") {
-      throw new WarningError(
-        `Esse código é do jogo de outra pessoa. Mande ${prefix}2048 para jogar e salvar o seu.`,
-      );
-    }
-    if (error) {
+    if (error === "invalid") {
       throw new InvalidParameterError(
         "Esse código não está certo. Toque em *Salvar partida* no jogo e cole o código inteiro.",
       );
     }
 
-    const { score, best } = save2048(playerId, save);
-    await sendReply(
-      `*Partida salva!*\nPontos: ${score}\nRecorde: ${best}\n\nMande ${prefix}2048 para continuar de onde parou.`,
+    const saved = save && save2048(playerId, save);
+
+    // No grupo o código some do chat (se o bot for admin) e a resposta vai
+    // solta, com menção: citar a mensagem mostraria o código de novo.
+    let mention = "";
+    if (isGroup) {
+      mention = `@${userLid.split("@")[0]} `;
+      if (reactionState) reactionState.reacted = true; // sem ✅ em mensagem apagada
+      await deleteMessage(webMessage.key).catch((err) =>
+        errorLog(`/2048: não consegui apagar o código: ${err.message}`),
+      );
+    }
+
+    await sendText(
+      saved
+        ? `${mention}*partida salva!*\nPontos: ${saved.score}\nRecorde: ${saved.best}\n\nMande ${prefix}2048 para continuar de onde parou.`
+        : `${mention}esse código é do jogo de outra pessoa. Mande ${prefix}2048 para jogar e salvar o seu.`,
+      isGroup ? [userLid] : undefined,
     );
   },
 };

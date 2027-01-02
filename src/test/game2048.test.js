@@ -7,16 +7,29 @@ import { sign } from "../services/game2048.js";
 const BODY = "b100000000000000-fa0-fa0";
 const SAVE = { g: [2048, 2, ...Array(14).fill(0)], score: 19800, best: 19800 };
 
-function setup({ group = "1@g.us", player, prefix = "/", name = "Ana" } = {}) {
+function setup({ group = "1@g.us", player, prefix = "/", name = "Ana", canDelete = true } = {}) {
   const replies = [];
+  const mentions = [];
+  const deleted = [];
+  const reactionState = { reacted: false };
   const cards = [];
   const run = (fullArgs = "") =>
     command.handle({
       fullArgs,
       prefix,
       remoteJid: group,
-      webMessage: { key: { participant: player }, pushName: name },
-      sendReply: async (text) => replies.push(text),
+      webMessage: { key: { id: fullArgs, participant: player }, pushName: name },
+      isGroup: group.endsWith("@g.us"),
+      userLid: player,
+      reactionState,
+      deleteMessage: async (key) => {
+        if (!canDelete) throw new Error("não é admin");
+        deleted.push(key.id);
+      },
+      sendText: async (text, mentioned) => {
+        replies.push(text);
+        mentions.push(mentioned);
+      },
       socket: {
         user: { id: "999:1@s.whatsapp.net" },
         relayMessage: async (_jid, message) => {
@@ -33,7 +46,7 @@ function setup({ group = "1@g.us", player, prefix = "/", name = "Ana" } = {}) {
   };
   /** Código que o cartão desta pessoa geraria. */
   const code = async (body = BODY) => `${body}-${sign((await open()).key, body)}`;
-  return { run, open, code, replies, cards };
+  return { run, open, code, replies, mentions, deleted, reactionState, cards };
 }
 
 const newPlayer = () => `teste-${randomUUID()}@lid`;
@@ -55,13 +68,34 @@ describe("partida salva do /2048", () => {
     const stolen = await owner.code();
     await owner.run(stolen);
 
-    await assert.rejects(thief.run(stolen), /outra pessoa/); // nunca jogou
+    await thief.run(stolen); // nunca jogou
     await thief.open();
-    await assert.rejects(thief.run(stolen), /outra pessoa/); // já tem chave própria
+    await thief.run(stolen); // já tem chave própria
 
-    assert.equal(thief.replies.length, 0);
+    assert.equal(thief.replies.length, 2);
+    for (const reply of thief.replies) assert.match(reply, /outra pessoa/);
+    assert.deepEqual(thief.deleted, [stolen, stolen]);
     assert.equal((await thief.open()).saved, null);
     assert.deepEqual((await owner.open()).saved, SAVE);
+  });
+
+  it("apaga o código e responde solto, mencionando a pessoa", async () => {
+    const player = newPlayer();
+    const game = setup({ player });
+    const good = await game.code();
+    await game.run(good);
+    assert.deepEqual(game.deleted, [good]);
+    assert.deepEqual(game.mentions, [[player]]);
+    assert.ok(game.replies[0].startsWith(`@${player.split("@")[0]} `));
+    assert.ok(!game.replies[0].includes(good));
+    assert.equal(game.reactionState.reacted, true);
+  });
+
+  it("sem poder apagar, salva e responde do mesmo jeito", async () => {
+    const game = setup({ player: newPlayer(), canDelete: false });
+    await game.run(await game.code());
+    assert.match(game.replies[0], /partida salva/);
+    assert.deepEqual((await game.open()).saved, SAVE);
   });
 
   it("recusa código alterado, cortado ou impossível", async () => {
@@ -103,5 +137,7 @@ describe("partida salva do /2048", () => {
     const game = setup({ group: newPlayer() });
     await game.run(await game.code());
     assert.deepEqual((await game.open()).saved, SAVE);
+    assert.equal(game.deleted.length, 0); // no privado não dá para apagar
+    assert.ok(!game.replies[0].includes("@"));
   });
 });
