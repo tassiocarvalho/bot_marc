@@ -10,6 +10,9 @@
  */
 import { generateMessageIDV2 } from "baileys";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { ASSETS_DIR } from "../config.js";
 
 export function buildHtmlCardMessage(html) {
   const unifiedResponse = {
@@ -59,4 +62,10 @@ export async function sendHtmlCard(socket, remoteJid, html) {
   await socket.relayMessage(remoteJid, buildHtmlCardMessage(html), {
     messageId: generateMessageIDV2(socket.user?.id),
   });
+}
+
+/** Envia um jogo de assets/games (nome do arquivo sem ".html"). */
+export async function sendHtmlGame(socket, remoteJid, game) {
+  const file = path.resolve(ASSETS_DIR, "games", `${game}.html`);
+  await sendHtmlCard(socket, remoteJid, await fs.readFile(file, "utf8"));
 }

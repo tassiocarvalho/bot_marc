@@ -108,6 +108,7 @@ export function menuMessage(groupJid) {
 ▢ • ${prefix}abracar
 ▢ • ${prefix}beijar
 ▢ • ${prefix}bolsonarista 🇧🇷
+▢ • ${prefix}campominado 💣 (só Android)
 ▢ • ${prefix}corno 🐂
 ▢ • ${prefix}dado
 ▢ • ${prefix}dama ♟️

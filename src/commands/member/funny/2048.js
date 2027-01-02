@@ -3,12 +3,8 @@
  *
  * @author bot_marc
  */
-import fs from "node:fs/promises";
-import path from "node:path";
-import { ASSETS_DIR, PREFIX } from "../../../config.js";
-import { sendHtmlCard } from "../../../services/htmlCard.js";
-
-const GAME_PATH = path.resolve(ASSETS_DIR, "games", "2048.html");
+import { PREFIX } from "../../../config.js";
+import { sendHtmlGame } from "../../../services/htmlCard.js";
 
 export default {
   name: "2048",
@@ -19,6 +15,6 @@ export default {
    * @param {CommandHandleProps} props
    */
   handle: async ({ socket, remoteJid }) => {
-    await sendHtmlCard(socket, remoteJid, await fs.readFile(GAME_PATH, "utf8"));
+    await sendHtmlGame(socket, remoteJid, "2048");
   },
 };

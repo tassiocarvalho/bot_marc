@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body{margin:0;font-family:system-ui,Roboto,sans-serif;color:#fff}
+#card{position:relative;padding:8px 0;overflow:hidden;background:radial-gradient(circle at 50% 0,#1d4a4a,#0f1a22 70%)}
+.col{width:256px;margin:0 auto}
+header{height:44px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between}
+h1{margin:0;font-size:20px;font-weight:900;line-height:20px;letter-spacing:-.3px;text-align:center;background:linear-gradient(90deg,#7dffb0,#4fd8ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.box{width:70px;height:36px;border-radius:10px;background:#ffffff14;display:flex;align-items:center;justify-content:center;gap:5px;font-size:15px}
+.box b{font-size:17px;font-variant-numeric:tabular-nums}
+#stage{position:relative;height:288px;margin-bottom:8px;border-radius:12px;overflow:hidden;background:#0b141b}
+#stage.shake{animation:shake .4s}
+#grid{display:grid;grid-template-columns:repeat(8,32px);touch-action:manipulation}
+.c{width:32px;height:32px;display:grid;place-items:center;font-size:18px;font-weight:800;line-height:1;background:#17242e}
+.c.alt{background:#1b2a35}
+.c.hid{background:linear-gradient(160deg,#3fc99a,#26977f);box-shadow:inset 0 2px 0 #ffffff38,inset 0 -2px 0 #0000002e}
+.c.hid.alt{background:linear-gradient(160deg,#37b98f,#208771)}
+.c.hid.down{filter:brightness(1.25)}
+.c.boom{background:#e5484d}
+.c.bomb{background:#5b2730}
+.c i{font-style:normal}
+.c.show i{animation:pop .2s ease-out backwards;animation-delay:inherit}
+.c.flag i{animation:drop .2s ease-out}
+.c.miss i{opacity:.45}
+nav{display:flex;gap:6px;height:44px}
+button{font:700 15px system-ui,Roboto,sans-serif;color:#fff;border:0;border-radius:11px;padding:0;background:#ffffff1a;touch-action:manipulation}
+nav button{flex:1}
+nav #again{flex:0 0 44px;display:grid;place-items:center}
+nav button.on{background:linear-gradient(90deg,#7dffb0,#4fd8ff);color:#05251f}
+button:active{filter:brightness(1.25)}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+footer{padding-top:8px;font-size:12px;line-height:16px;text-align:center;color:#b9d3d6}
+#over{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0 24px;background:#0f1a22e6;text-align:center}
+#over.on{display:flex;animation:fade .25s}
+#over strong{font-size:27px;font-weight:900;line-height:1.1}
+#over p{margin:0 0 6px;font-size:14px;line-height:1.35;color:#cfe3e6}
+.lv{width:100%;height:42px;display:flex;align-items:center;justify-content:space-between;padding:0 14px}
+.lv span{font-size:13px;font-weight:600;color:#cfe3e6}
+#back{height:36px;padding:0 16px;background:none;color:#7dffb0}
+#fx{position:absolute;inset:0;width:100%;height:100%;z-index:6;pointer-events:none}
+@keyframes pop{from{transform:scale(0)}}
+@keyframes drop{from{transform:translateY(-14px) scale(1.5);opacity:0}}
+@keyframes fade{from{opacity:0}}
+@keyframes shake{20%,60%{transform:translateX(-5px)}40%,80%{transform:translateX(5px)}}
+</style>
+</head>
+<body>
+<div id="card">
+  <div class="col">
+    <header>
+      <div class="box">💣<b id="left">0</b></div>
+      <h1>Campo<br>Minado</h1>
+      <div class="box">⏱️<b id="time">0</b></div>
+    </header>
+    <div id="stage">
+      <div id="grid"></div>
+      <div id="over">
+        <strong id="title"></strong><p id="text"></p>
+        <button class="lv" data-l="0">Fácil<span></span></button>
+        <button class="lv" data-l="1">Médio<span></span></button>
+        <button class="lv" data-l="2">Difícil<span></span></button>
+        <button id="back"></button>
+      </div>
+    </div>
+    <nav>
+      <button id="dig">⛏️ Cavar</button>
+      <button id="mark">🚩 Marcar</button>
+      <button id="again" aria-label="Novo jogo"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/></svg></button>
+    </nav>
+    <footer>Desenvolvido por T.C Rodrigues</footer>
+  </div>
+  <canvas id="fx"></canvas>
+</div>
+<script>
+"use strict";
+const W = 8, H = 9, N = W * H, MINES = [10, 13, 16], HOLD_MS = 300;
+const INK = ["", "#6db3ff", "#5fe08a", "#ff8080", "#c79bff", "#ffb14d", "#4fe0e0", "#fff", "#c3ccd6"];
+const $ = (id) => document.getElementById(id);
+const cells = [], best = [0, 0, 0];
+let level = 0, mines, near, open, flags, state = "idle", marking = false; // idle, ready, playing, won, lost
+let seconds = 0, clock = 0, endTimer = 0;
+
+const around = (i) => {
+  const x = i % W, y = Math.floor(i / W), r = [];
+  for (let b = y - 1; b <= y + 1; b++) for (let a = x - 1; a <= x + 1; a++)
+    if (a >= 0 && a < W && b >= 0 && b < H && (a !== x || b !== y)) r.push(b * W + a);
+  return r;
+};
+const dist = (a, b) => Math.hypot(a % W - b % W, Math.floor(a / W) - Math.floor(b / W));
+
+function face(i, cls, text, color, delay) {
+  const c = cells[i];
+  c.className = "c" + ((i % W + Math.floor(i / W)) % 2 ? " alt" : "") + (cls ? " " + cls : "");
+  c.textContent = "";
+  c.style.animationDelay = (delay || 0) + "ms";
+  if (text) {
+    const t = document.createElement("i");
+    t.textContent = text;
+    t.style.color = color || "";
+    c.appendChild(t);
+  }
+}
+
+function start(lv) {
+  clearInterval(clock); clearTimeout(endTimer);
+  level = lv; state = "ready"; seconds = 0;
+  mines = new Set(); near = Array(N).fill(0);
+  open = Array(N).fill(false); flags = new Set();
+  for (let i = 0; i < N; i++) face(i, "hid");
+  $("over").className = "";
+  setMode(false);
+  info();
+}
+
+// As minas só são sorteadas no primeiro toque: ele sempre abre uma área livre.
+function plant(first) {
+  const safe = new Set([first, ...around(first)]);
+  const pool = [...Array(N).keys()].filter((i) => !safe.has(i));
+  while (mines.size < MINES[level]) mines.add(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  for (const m of mines) for (const n of around(m)) near[n]++;
+  state = "playing";
+  clock = setInterval(() => { seconds++; info(); }, 1000);
+}
+
+function info() {
+  $("left").textContent = MINES[level] - flags.size;
+  $("time").textContent = Math.min(seconds, 999);
+}
+
+function dig(i) {
+  if (state === "ready" && !flags.has(i)) plant(i);
+  if (state !== "playing" || flags.has(i)) return;
+  // Tocar num número com as bandeiras completas abre os vizinhos.
+  let todo = [i];
+  if (open[i]) {
+    const ns = around(i);
+    if (!near[i] || ns.filter((n) => flags.has(n)).length !== near[i]) return;
+    todo = ns.filter((n) => !open[n] && !flags.has(n));
+  }
+  const hit = todo.find((n) => mines.has(n));
+  if (hit !== undefined) return lose(hit);
+  while (todo.length) {
+    const c = todo.pop();
+    if (open[c] || flags.has(c)) continue;
+    open[c] = true;
+    face(c, "show", near[c] || "", INK[near[c]], dist(i, c) * 35);
+    if (!near[c]) todo.push(...around(c));
+  }
+  if (open.filter(Boolean).length === N - mines.size) win();
+}
+
+function flag(i) {
+  if ((state !== "playing" && state !== "ready") || open[i]) return;
+  if (flags.delete(i)) face(i, "hid");
+  else { flags.add(i); face(i, "hid flag", "🚩"); }
+  info();
+}
+
+function lose(hit) {
+  state = "lost";
+  clearInterval(clock);
+  for (const m of mines) if (!flags.has(m)) face(m, m === hit ? "show boom" : "show bomb", m === hit ? "💥" : "💣", "", dist(hit, m) * 70);
+  for (const f of flags) if (!mines.has(f)) face(f, "hid miss", "❌");
+  $("stage").className = "shake";
+  endTimer = setTimeout(() => menu("Cabum! 💥", "Tinha uma mina ali. Vai de novo?", "Ver tabuleiro"), 1100);
+}
+
+function win() {
+  state = "won";
+  clearInterval(clock);
+  for (const m of mines) if (!flags.has(m)) { flags.add(m); face(m, "hid flag", "🚩"); }
+  info();
+  const time = Math.max(1, seconds), record = !best[level] || time < best[level];
+  if (record) best[level] = time;
+  confetti();
+  endTimer = setTimeout(() => menu("Você venceu!", `Campo limpo em ${time}s.${record ? " Recorde!" : ""}`, "Ver tabuleiro"), 700);
+}
+
+function menu(title, text, back) {
+  $("title").textContent = title;
+  $("text").textContent = text;
+  $("back").textContent = back;
+  $("back").style.display = back ? "" : "none";
+  document.querySelectorAll(".lv").forEach((b, i) => {
+    b.querySelector("span").textContent = MINES[i] + " minas" + (best[i] ? ` · ${best[i]}s` : "");
+  });
+  $("over").className = "on";
+}
+
+function setMode(mark) {
+  marking = mark;
+  $("dig").className = mark ? "" : "on";
+  $("mark").className = mark ? "on" : "";
+}
+
+function confetti() {
+  const c = $("fx"), x = c.getContext("2d"), r = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  c.width = w * r; c.height = h * r; x.scale(r, r);
+  const bits = Array.from({ length: 90 }, () => ({
+    a: Math.random() * 6.28, s: 2 + Math.random() * 7, k: 4 + Math.random() * 5,
+    c: ["#ffd75e", "#ff6a4d", "#4fd8ff", "#7dffb0", "#ff5fd2"][Math.floor(Math.random() * 5)]
+  }));
+  const begin = performance.now();
+  (function frame(now) {
+    const t = Math.max(0, now - begin) / 1000;
+    x.clearRect(0, 0, w, h);
+    if (t > 2.2) return;
+    x.globalAlpha = Math.min(1, 2.2 - t);
+    for (const b of bits) {
+      const d = b.s * 40 * (1 - Math.exp(-2 * t));
+      x.save();
+      x.translate(w / 2 + Math.cos(b.a) * d, h * 0.45 + Math.sin(b.a) * d + 130 * t * t);
+      x.rotate(b.a + t * 6);
+      x.fillStyle = b.c;
+      x.fillRect(-b.k / 2, -b.k / 4, b.k, b.k / 2);
+      x.restore();
+    }
+    requestAnimationFrame(frame);
+  })(begin);
+}
+
+// Toque = ação do modo atual; segurar = sempre bandeira. Arrastar cancela e rola a conversa.
+let press = null;
+const release = () => {
+  if (press) { clearTimeout(press.timer); cells[press.i].classList.remove("down"); }
+  press = null;
+};
+$("grid").addEventListener("pointerdown", (e) => {
+  release();
+  const i = cells.indexOf(e.target.closest(".c"));
+  if (i < 0) return;
+  cells[i].classList.add("down");
+  press = { i, x: e.clientX, y: e.clientY, timer: setTimeout(() => { release(); flag(i); }, HOLD_MS) };
+});
+$("grid").addEventListener("pointermove", (e) => {
+  if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 12) release();
+});
+$("grid").addEventListener("pointerup", () => {
+  if (!press) return;
+  const { i } = press;
+  release();
+  if (marking && !open[i]) flag(i); else dig(i);
+});
+addEventListener("pointercancel", release);
+addEventListener("contextmenu", (e) => e.preventDefault());
+$("stage").addEventListener("animationend", (e) => { if (e.target === $("stage")) $("stage").className = ""; });
+$("dig").onclick = () => setMode(false);
+$("mark").onclick = () => setMode(true);
+$("again").onclick = () => { clearTimeout(endTimer); menu("Novo jogo", "Escolha o nível:", "Voltar"); };
+$("back").onclick = () => { $("over").className = ""; };
+document.querySelectorAll(".lv").forEach((b) => { b.onclick = () => start(+b.dataset.l); });
+
+for (let i = 0; i < N; i++) $("grid").appendChild(cells[i] = document.createElement("div"));
+start(0);
+menu("Bora jogar!", "Toque para cavar. Segure para pôr bandeira.");
+
+// O balão é mais estreito em grupos: encolhe o jogo e ajusta a altura junto.
+let fitted = -1;
+function fit() {
+  if (innerWidth === fitted) return;
+  fitted = innerWidth;
+  document.querySelector(".col").style.zoom = fitted ? Math.min(1, (fitted - 8) / 256) : 1;
+  if (window.AndroidBridge && AndroidBridge.updateSize) AndroidBridge.updateSize(Math.ceil($("card").getBoundingClientRect().height));
+}
+addEventListener("resize", fit);
+fit();
+</script>
+</body>
+</html>
