@@ -51,3 +51,4 @@ local/
 # Dados do /rpg (heróis por grupo, cache de figurinhas e grupos com RPG ligado)
 database/rpg/
 database/rpg-groups.json
+zap_html/
