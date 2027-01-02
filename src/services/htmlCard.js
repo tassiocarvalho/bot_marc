@@ -68,7 +68,3 @@ export async function sendHtmlCard(socket, remoteJid, html) {
 export function readHtmlGame(game) {
   return fs.readFile(path.resolve(ASSETS_DIR, "games", `${game}.html`), "utf8");
 }
-
-export async function sendHtmlGame(socket, remoteJid, game) {
-  await sendHtmlCard(socket, remoteJid, await readHtmlGame(game));
-}

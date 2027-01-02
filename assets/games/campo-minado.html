@@ -53,6 +53,11 @@ footer{padding-top:8px;font-size:12px;line-height:16px;text-align:center;color:#
 #back{position:absolute;right:2px;top:2px;width:44px;height:44px;display:grid;place-items:center;background:none;color:#65563f}
 #back svg{width:18px;height:18px}
 .row{display:flex;gap:7px}
+#saved button{flex:1;height:42px;border-radius:9px;font-size:17px;background:#ecdcb4;color:#33291c;box-shadow:0 3px 0 #c9b88f}
+#saved #main{background:#db4437;color:#fff4dc;box-shadow:0 3px 0 #a92b21}
+#saved button:active,#save:active{transform:translateY(3px);box-shadow:none}
+#save{display:block;width:100%;height:38px;margin-top:8px;padding:0 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;border-radius:9px;font-size:17px;background:#f9c74f;color:#40300a;box-shadow:0 3px 0 #c9962a}
+#text.code{user-select:text;-webkit-user-select:text;word-break:break-all}
 .lv{flex:1;padding:8px 0 9px;border-radius:9px;font-size:18px;line-height:20px;background:#a8ce5b;color:#22330b;box-shadow:0 3px 0 #789e32}
 .lv span{display:block;font:500 12px/15px system-ui,Roboto,sans-serif;white-space:pre-line}
 .lv[data-l="1"]{background:#f9c74f;color:#40300a;box-shadow:0 3px 0 #c9962a}
@@ -87,11 +92,12 @@ footer{padding-top:8px;font-size:12px;line-height:16px;text-align:center;color:#
       <div id="over">
         <button id="back" aria-label="Fechar"><svg class="ln" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
         <strong id="title"></strong><p id="text"></p>
-        <div class="row">
+        <div class="row" id="levels">
           <button class="lv" data-l="0">Fácil<span></span></button>
           <button class="lv" data-l="1">Médio<span></span></button>
           <button class="lv" data-l="2">Difícil<span></span></button>
         </div>
+        <div class="row" id="saved"><button id="side">Copiar de novo</button><button id="main">Voltar ao jogo</button></div>
       </div>
     </div>
     <nav>
@@ -99,6 +105,7 @@ footer{padding-top:8px;font-size:12px;line-height:16px;text-align:center;color:#
       <button id="mark"><svg><use href="#s-flag"/></svg>Marcar</button>
       <button id="again" aria-label="Novo jogo"><svg class="ln" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/></svg></button>
     </nav>
+    <button id="save">Salvar partida</button>
     <footer>Desenvolvido por T.C Rodrigues</footer>
   </div>
   <canvas id="fx"></canvas>
@@ -107,12 +114,14 @@ footer{padding-top:8px;font-size:12px;line-height:16px;text-align:center;color:#
 "use strict";
 // Fonte Lilita One (Juan Montoreano, licença OFL), embutida: o cartão não tem internet.
 document.fonts.add(new FontFace("Lilita", Uint8Array.from(atob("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"), (c) => c.charCodeAt(0))));
+// O bot preenche: partida salva, comando com o prefixo do chat, e chave e nome de quem pediu.
+const BOT = { saved: null, command: "/campominado", key: "", owner: "" };
 const W = 8, H = 9, N = W * H, MINES = [10, 13, 16], HOLD_MS = 300;
 const INK = ["", "#1f5fb0", "#2b6e2f", "#c1302a", "#1d2f6f", "#7c2413", "#0f6a70", "#26221d", "#5f5a50"];
 const $ = (id) => document.getElementById(id);
 const cells = [], best = [0, 0, 0];
 let decor = [], level = 0, mines, near, open, flags, state = "idle", marking = false; // idle, ready, playing, won, lost
-let seconds = 0, clock = 0, endTimer = 0;
+let seconds = 0, clock = 0, endTimer = 0, resumed = false;
 
 const around = (i) => {
   const x = i % W, y = Math.floor(i / W), r = [];
@@ -153,7 +162,7 @@ function edges() {
 
 function start(lv) {
   clearInterval(clock); clearTimeout(endTimer);
-  level = lv; state = "ready"; seconds = 0;
+  level = lv; state = "ready"; seconds = clock = 0; resumed = false;
   mines = new Set(); near = Array(N).fill(0);
   open = Array(N).fill(false); flags = new Set();
   decor = Array.from({ length: N }, () => { const r = Math.random(); return r < 0.13 ? "grass" : r < 0.18 ? "daisy" : ""; });
@@ -171,7 +180,10 @@ function plant(first) {
   while (mines.size < MINES[level]) mines.add(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
   for (const m of mines) for (const n of around(m)) near[n]++;
   state = "playing";
-  clock = setInterval(() => { seconds++; info(); }, 1000);
+}
+
+function tick() {
+  if (!clock) clock = setInterval(() => { seconds++; info(); }, 1000);
 }
 
 function info() {
@@ -182,6 +194,7 @@ function info() {
 function dig(i) {
   if (state === "ready" && !flags.has(i)) plant(i);
   if (state !== "playing" || flags.has(i)) return;
+  tick();
   // Tocar num número com as bandeiras completas abre os vizinhos.
   let todo = [i];
   if (open[i]) {
@@ -224,13 +237,66 @@ function win() {
   clearInterval(clock);
   for (const m of mines) if (!flags.has(m)) { flags.add(m); face(m, "hid flag", "flag"); }
   info();
-  const time = Math.max(1, seconds), record = !best[level] || time < best[level];
+  const time = Math.max(1, seconds), record = !resumed && (!best[level] || time < best[level]);
   if (record) best[level] = time;
   confetti();
-  endTimer = setTimeout(() => menu("Você venceu!", `Campo limpo em ${time}s.${record ? " Recorde!" : ""}`, true), 700);
+  endTimer = setTimeout(() => menu("Você venceu!", `Campo limpo em ${time}s.${record ? " Recorde!" : resumed ? " Partida retomada não vale recorde." : ""}`, true), 700);
+}
+
+// 0 fechada, 1 fechada com mina, 2 aberta, 3 bandeira, 4 bandeira em mina; duas casas por letra.
+function saveCode() {
+  let board = "";
+  if (state === "playing") for (let i = 0; i < N; i += 2) {
+    const [a, b] = [i, i + 1].map((c) => (open[c] ? 2 : (flags.has(c) ? 3 : 0) + (mines.has(c) ? 1 : 0)));
+    board += (a * 5 + b).toString(36);
+  }
+  const body = [level + board, board ? seconds : 0, ...best].map((v, i) => (i ? v.toString(36) : v)).join("-");
+  // A chave é de quem pediu o jogo: o código não serve para outra pessoa.
+  let n = 0x811c9dc5;
+  for (const c of BOT.key + body) n = Math.imul(n ^ c.charCodeAt(0), 0x01000193);
+  return `${body}-${((n >>> 0) % 36 ** 5).toString(36).padStart(5, "0")}`;
+}
+
+function copy(text) {
+  const t = document.createElement("textarea");
+  t.value = text;
+  t.style.cssText = "position:fixed;left:-999px;top:0";
+  document.body.appendChild(t);
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  t.remove();
+  return ok;
+}
+
+function saveGame() {
+  clearTimeout(endTimer);
+  const text = BOT.command + " " + saveCode(), ok = copy(text);
+  menu(ok ? "Código copiado" : "Copie este código",
+    !ok ? text : BOT.owner ? `Cole no chat e envie. Só vale para ${BOT.owner}.` : "Cole no chat e envie para salvar.", true);
+  $("text").className = ok ? "" : "code";
+  $("levels").style.display = "none";
+  $("saved").style.display = "";
+}
+
+// Abre a partida salva; o relógio só volta a andar na primeira jogada.
+function resume({ level: lv, board, seconds: time }) {
+  start(lv);
+  state = "playing"; seconds = time; resumed = true;
+  [...board].forEach((v, i) => { if (v === "1" || v === "4") mines.add(i); });
+  for (const m of mines) for (const n of around(m)) near[n]++;
+  [...board].forEach((v, i) => {
+    if (v === "2") { open[i] = true; face(i, "", near[i] || "", INK[near[i]]); }
+    if (v > "2") { flags.add(i); face(i, "hid flag", "flag"); }
+  });
+  edges();
+  info();
 }
 
 function menu(title, text, back) {
+  $("text").className = "";
+  $("levels").style.display = "";
+  $("saved").style.display = "none";
   $("title").textContent = title;
   $("text").textContent = text;
   $("back").style.display = back ? "" : "none";
@@ -281,6 +347,7 @@ const release = () => {
 };
 $("grid").addEventListener("pointerdown", (e) => {
   release();
+  if ($("over").className) return; // painel aberto: o campo espera
   const i = cells.indexOf(e.target.closest(".c"));
   if (i < 0) return;
   cells[i].classList.add("down");
@@ -301,12 +368,18 @@ $("stage").addEventListener("animationend", (e) => { if (e.target === $("stage")
 $("dig").onclick = () => setMode(false);
 $("mark").onclick = () => setMode(true);
 $("again").onclick = () => { clearTimeout(endTimer); menu("Novo jogo", "Escolha o nível.", true); };
-$("back").onclick = () => { $("over").className = ""; };
+$("back").onclick = $("main").onclick = () => { $("over").className = ""; };
+$("save").onclick = $("side").onclick = saveGame;
+if (BOT.owner) $("save").textContent = `Salvar partida de ${BOT.owner}`;
 document.querySelectorAll(".lv").forEach((b) => { b.onclick = () => start(+b.dataset.l); });
 
 for (let i = 0; i < N; i++) $("grid").appendChild(cells[i] = document.createElement("div"));
-start(0);
-menu("Bora cavar?", "Toque para abrir, segure para pôr bandeira.");
+if (BOT.saved) BOT.saved.best.forEach((time, i) => { best[i] = time; });
+if (BOT.saved?.board) resume(BOT.saved);
+else {
+  start(0);
+  menu("Bora cavar?", "Toque para abrir, segure para pôr bandeira.");
+}
 
 // O balão é mais estreito em grupos: encolhe o jogo e ajusta a altura junto.
 let fitted = -1;

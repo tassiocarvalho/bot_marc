@@ -53,5 +53,6 @@ database/rpg/
 database/rpg-groups.json
 zap_html/
 
-# Partidas salvas do /2048
+# Partidas salvas do /2048 e do /campominado
 database/2048-saves.json
+database/campo-minado-saves.json

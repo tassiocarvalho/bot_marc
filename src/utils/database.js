@@ -37,7 +37,6 @@ const HANGMAN_FILE = "hangman-ranking";
 const FISHING_FILE = "fishing-ranking";
 const MESSAGE_RANKING_FILE = "message-ranking";
 const DOWNLOAD_QUEUE_FILE = "download-queue";
-const GAME_2048_FILE = "2048-saves";
 
 function createIfNotExists(fullPath, formatIfNotExists = []) {
   if (!fs.existsSync(fullPath)) {
@@ -767,34 +766,30 @@ export function getFishingRanking(groupId) {
     );
 }
 
-/** Partidas do /2048 por pessoa (valem em todos os grupos): { key, save }. */
-export function read2048Players() {
-  return readJSON(GAME_2048_FILE, {});
+const gameSavesFile = (game) => `${game}-saves`;
+
+/** Partidas salvas de um jogo do balão (valem em todos os grupos): { [pessoa]: { key, save } }. */
+export function readGamePlayers(game) {
+  return readJSON(gameSavesFile(game), {});
 }
 
 /** Registro da pessoa; no primeiro pedido cria a chave que assina os códigos dela. */
-export function get2048Player(playerId) {
-  const players = read2048Players();
+export function getGamePlayer(game, playerId) {
+  const players = readGamePlayers(game);
 
   if (!players[playerId]) {
     players[playerId] = { key: randomBytes(8).toString("hex"), save: null };
-    writeJSON(GAME_2048_FILE, players, {});
+    writeJSON(gameSavesFile(game), players, {});
   }
 
   return players[playerId];
 }
 
-/** Troca a partida salva; o recorde nunca diminui. */
-export function save2048(playerId, save) {
-  const player = get2048Player(playerId);
-  const best = Math.max(save.best, player.save?.best ?? 0);
-  const saved = { ...save, best };
+export function saveGamePlayer(game, playerId, save) {
+  const player = getGamePlayer(game, playerId);
+  const players = readGamePlayers(game);
 
-  writeJSON(
-    GAME_2048_FILE,
-    { ...read2048Players(), [playerId]: { ...player, save: saved } },
-    {},
-  );
+  writeJSON(gameSavesFile(game), { ...players, [playerId]: { ...player, save } }, {});
 
-  return saved;
+  return save;
 }

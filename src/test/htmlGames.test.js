@@ -47,7 +47,7 @@ for (const [game, aliases] of Object.entries(GAMES)) {
         const { sections } = JSON.parse(
           Buffer.from(unifiedResponse.data).toString("utf8"),
         );
-        // O 2048 recebe os dados de quem pediu; o resto do jogo não muda.
+        // O jogo recebe os dados de quem pediu; o resto do jogo não muda.
         const withoutBot = (page) => page.replace(/const BOT = .*;/, "");
         assert.equal(
           withoutBot(sections[0].view_model.primitive.payload),
