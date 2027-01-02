@@ -793,3 +793,23 @@ export function saveGamePlayer(game, playerId, save) {
 
   return save;
 }
+
+const MAX_CLAIMED_CODES = 200;
+
+/**
+ * Registra quem enviou primeiro um código feito no cartão de alguém.
+ * @returns {boolean} false se outra pessoa já tinha enviado o mesmo código
+ */
+export function claimGameCode(game, ownerId, signature, playerId) {
+  const players = readGamePlayers(game);
+  const owner = players[ownerId];
+  const claimed = owner.claimed ?? [];
+  const previous = claimed.find(([code]) => code === signature);
+
+  if (previous) return previous[1] === playerId;
+
+  owner.claimed = [...claimed, [signature, playerId]].slice(-MAX_CLAIMED_CODES);
+  writeJSON(gameSavesFile(game), players, {});
+
+  return true;
+}

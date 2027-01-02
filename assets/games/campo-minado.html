@@ -119,7 +119,7 @@ const BOT = { saved: null, command: "/campominado", key: "", owner: "" };
 const W = 8, H = 9, N = W * H, MINES = [10, 13, 16], HOLD_MS = 300;
 const INK = ["", "#1f5fb0", "#2b6e2f", "#c1302a", "#1d2f6f", "#7c2413", "#0f6a70", "#26221d", "#5f5a50"];
 const $ = (id) => document.getElementById(id);
-const cells = [], best = [0, 0, 0];
+const cells = [], best = [0, 0, 0], own = [0, 0, 0]; // own: só os tempos feitos neste cartão
 let decor = [], level = 0, mines, near, open, flags, state = "idle", marking = false; // idle, ready, playing, won, lost
 let seconds = 0, clock = 0, endTimer = 0, resumed = false;
 
@@ -187,6 +187,7 @@ function tick() {
 }
 
 function info() {
+  $("save").textContent = resumed && BOT.owner ? `Salvar partida de ${BOT.owner}` : "Salvar partida";
   $("left").textContent = MINES[level] - flags.size;
   $("time").textContent = Math.min(seconds, 999);
 }
@@ -239,6 +240,7 @@ function win() {
   info();
   const time = Math.max(1, seconds), record = !resumed && (!best[level] || time < best[level]);
   if (record) best[level] = time;
+  if (!resumed) own[level] = Math.min(own[level] || time, time);
   confetti();
   endTimer = setTimeout(() => menu("Você venceu!", `Campo limpo em ${time}s.${record ? " Recorde!" : resumed ? " Partida retomada não vale recorde." : ""}`, true), 700);
 }
@@ -250,8 +252,10 @@ function saveCode() {
     const [a, b] = [i, i + 1].map((c) => (open[c] ? 2 : (flags.has(c) ? 3 : 0) + (mines.has(c) ? 1 : 0)));
     board += (a * 5 + b).toString(36);
   }
-  const body = [level + board, board ? seconds : 0, ...best].map((v, i) => (i ? v.toString(36) : v)).join("-");
-  // A chave é de quem pediu o jogo: o código não serve para outra pessoa.
+  const body = [level + board, board ? seconds : 0, ...own].map((v, i) => (i ? v.toString(36) : v)).join("-") +
+    (resumed ? "" : "-n" + Math.floor(Math.random() * 36 ** 3).toString(36).padStart(3, "0"));
+  // Assinado com a chave do cartão. O "n" marca jogo começado do zero, que vale para quem
+  // enviar primeiro; a partida salva que veio no cartão só vale para quem pediu.
   let n = 0x811c9dc5;
   for (const c of BOT.key + body) n = Math.imul(n ^ c.charCodeAt(0), 0x01000193);
   return `${body}-${((n >>> 0) % 36 ** 5).toString(36).padStart(5, "0")}`;
@@ -273,7 +277,7 @@ function saveGame() {
   clearTimeout(endTimer);
   const text = BOT.command + " " + saveCode(), ok = copy(text);
   menu(ok ? "Código copiado" : "Copie este código",
-    !ok ? text : BOT.owner ? `Cole no chat e envie. Só vale para ${BOT.owner}.` : "Cole no chat e envie para salvar.", true);
+    !ok ? text : resumed && BOT.owner ? `Só vale para ${BOT.owner}. Para salvar o seu, comece um jogo novo.` : "Cole no chat e envie para salvar.", true);
   $("text").className = ok ? "" : "code";
   $("levels").style.display = "none";
   $("saved").style.display = "";
@@ -370,7 +374,6 @@ $("mark").onclick = () => setMode(true);
 $("again").onclick = () => { clearTimeout(endTimer); menu("Novo jogo", "Escolha o nível.", true); };
 $("back").onclick = $("main").onclick = () => { $("over").className = ""; };
 $("save").onclick = $("side").onclick = saveGame;
-if (BOT.owner) $("save").textContent = `Salvar partida de ${BOT.owner}`;
 document.querySelectorAll(".lv").forEach((b) => { b.onclick = () => start(+b.dataset.l); });
 
 for (let i = 0; i < N; i++) $("grid").appendChild(cells[i] = document.createElement("div"));

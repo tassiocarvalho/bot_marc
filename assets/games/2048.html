@@ -105,6 +105,7 @@ const COLORS = {
 let tiles = [];      // {v, i, el}   i = linha*4 + coluna
 let leaving = [];    // peças que estão deslizando para dentro de outra
 let score = 0, best = 0, won = false, history = [];
+let fresh = true, own = 0; // jogo começado do zero neste cartão, e o recorde só desses jogos
 
 // Casas de cada linha na ordem do movimento (0 esq, 1 cima, 2 dir, 3 baixo).
 function lanes(dir) {
@@ -159,12 +160,14 @@ function clearLeaving() {
   leaving = [];
 }
 
-function snapshot() { return { g: values(), score, won }; }
+function snapshot() { return { g: values(), score, won, fresh }; }
 function remember(s) { history.push(s); if (history.length > MAX_UNDO) history.shift(); }
 
 function showScore(gain) {
   $("score").textContent = score;
   best = Math.max(best, score);
+  if (fresh) own = Math.max(own, score);
+  $("save").textContent = fresh || !BOT.owner ? "Salvar partida" : `Salvar partida de ${BOT.owner}`;
   $("best").textContent = best;
   $("undo").disabled = !history.length;
   if (gain) {
@@ -185,8 +188,10 @@ function dialog(title, text, side, onSide, main, onMain) {
 }
 
 function saveCode() {
-  const body = [values().map((v) => (v ? Math.log2(v) : 0).toString(36)).join(""), score.toString(36), best.toString(36)].join("-");
-  // A chave é de quem pediu o jogo: o código não serve para outra pessoa.
+  const body = [values().map((v) => (v ? Math.log2(v) : 0).toString(36)).join(""), score.toString(36), Math.max(own, score).toString(36)].join("-") +
+    (fresh ? "-n" + Math.floor(Math.random() * 36 ** 3).toString(36).padStart(3, "0") : "");
+  // Assinado com a chave do cartão. O "n" marca jogo começado do zero, que vale para quem
+  // enviar primeiro; a partida salva que veio no cartão só vale para quem pediu.
   let n = 0x811c9dc5;
   for (const c of BOT.key + body) n = Math.imul(n ^ c.charCodeAt(0), 0x01000193);
   return `${body}-${((n >>> 0) % 36 ** 5).toString(36).padStart(5, "0")}`;
@@ -206,7 +211,7 @@ function copy(text) {
 
 function saveGame() {
   const text = BOT.command + " " + saveCode(), ok = copy(text);
-  dialog(ok ? "Código copiado" : "Copie este código", ok ? BOT.owner ? `Cole no chat e envie. Só vale para ${BOT.owner}.` : "Cole no chat e envie para salvar." : text,
+  dialog(ok ? "Código copiado" : "Copie este código", ok ? fresh || !BOT.owner ? "Cole no chat e envie para salvar." : `Só vale para ${BOT.owner}. Para salvar o seu, comece um jogo novo.` : text,
     "Copiar de novo", saveGame, "Voltar ao jogo", () => { closeDialog(); checkEnd(); });
   $("text").className = ok ? "" : "code";
 }
@@ -267,7 +272,7 @@ function load(s) {
   for (const t of tiles) t.el.remove();
   tiles = [];
   s.g.forEach((v, i) => v && addTile(v, i));
-  score = s.score; won = s.won;
+  score = s.score; won = s.won; fresh = s.fresh;
   showScore();
 }
 
@@ -276,7 +281,7 @@ function undo() { if (history.length) load(history.pop()); }
 function newGame() {
   // O jogo anterior vai para o "desfazer": toque sem querer não perde tudo.
   if (tiles.length) remember(snapshot());
-  load({ g: [], score: 0, won: false });
+  load({ g: [], score: 0, won: false, fresh: true });
   gridEl.classList.remove("still");
   spawn(); spawn();
 }
@@ -324,7 +329,6 @@ gridEl.addEventListener("mousedown", (e) => begin(e.clientX, e.clientY));
 gridEl.addEventListener("mousemove", (e) => e.buttons && drag(e.clientX, e.clientY));
 for (const b of document.querySelectorAll("[data-d]")) b.addEventListener("pointerdown", () => move(+b.dataset.d));
 $("save").onclick = saveGame;
-if (BOT.owner) $("save").textContent = `Salvar partida de ${BOT.owner}`;
 $("undo").onclick = undo;
 $("again").onclick = newGame;
 
@@ -336,7 +340,7 @@ for (let i = 0; i < 16; i++) {
 }
 if (SAVED) {
   best = SAVED.best;
-  load({ ...SAVED, won: SAVED.g.some((v) => v >= GOAL) });
+  load({ ...SAVED, fresh: false, won: SAVED.g.some((v) => v >= GOAL) });
   checkEnd();
 } else newGame();
 

@@ -99,6 +99,37 @@ describe("partida salva do /2048", () => {
     assert.deepEqual((await game.open()).saved, SAVE);
   });
 
+  it("jogo do zero no cartão de outro vale para quem jogou, uma vez só", async () => {
+    const owner = setup({ player: newPlayer() });
+    const guest = setup({ player: newPlayer() });
+    const thief = setup({ player: newPlayer() });
+    await owner.run(await owner.code("2100000000000000-4-4"));
+
+    const fresh = await owner.code(`${BODY}-nabc`);
+    await guest.run(fresh);
+    assert.match(guest.replies[0], /partida salva/);
+    assert.deepEqual((await guest.open()).saved, SAVE);
+
+    for (const other of [thief, owner]) {
+      await other.run(fresh); // copiado do chat depois de enviado
+      assert.match(other.replies.at(-1), /outra pessoa/);
+    }
+    assert.equal((await thief.open()).saved, null);
+    assert.equal((await owner.open()).saved.score, 4);
+
+    await guest.run(fresh); // quem enviou pode repetir
+    assert.match(guest.replies.at(-1), /partida salva/);
+  });
+
+  it("tirar a marca de jogo novo ou inventar uma invalida o código", async () => {
+    const game = setup({ player: newPlayer() });
+    const fresh = await game.code(`${BODY}-nabc`);
+    const plain = await game.code();
+    await assert.rejects(game.run(fresh.replace("-nabc", "")), /não está certo/);
+    await assert.rejects(game.run(fresh.replace("-nabc", "-nabd")), /não está certo/);
+    await assert.rejects(game.run(plain.replace(BODY, `${BODY}-nabc`)), /não está certo/);
+  });
+
   it("recusa código alterado, cortado ou impossível", async () => {
     const game = setup({ player: newPlayer() });
     const good = await game.code();
@@ -172,6 +203,16 @@ describe("partida salva do /campominado", () => {
     assert.equal((await thief.open()).saved, null);
 
     await assert.rejects(owner.run(await owner.code(BODY)), /não está certo/);
+  });
+
+  it("campo começado do zero no cartão de outro vale para quem jogou", async () => {
+    const owner = setupMines();
+    const guest = setupMines();
+    const code = await owner.code(`${PLAYING}-n0z9`);
+    await guest.run(code);
+    assert.equal((await guest.open()).saved.board, BOARD);
+    await owner.run(code);
+    assert.match(owner.replies[0], /outra pessoa/);
   });
 
   it("recusa campo impossível", async () => {

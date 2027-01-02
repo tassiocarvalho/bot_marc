@@ -4,15 +4,23 @@
  * O cartão roda isolado (sem rede nem armazenamento), então o jogo gera um
  * código, a pessoa manda no chat e o próximo pedido dela já abre com a partida.
  *
- * Cada cartão leva a chave de quem pediu e o código é assinado com ela: copiar
- * o código de outra pessoa, ou salvar jogando no cartão dela, é recusado.
+ * Cada cartão leva a chave de quem pediu (o dono) e o código é assinado com ela:
+ * - a partida salva que veio no cartão só o dono pode salvar de novo;
+ * - jogo começado do zero (marca "-nXXX") vale para qualquer um que jogou no
+ *   cartão, porque no grupo todos recebem o mesmo, e fica de quem enviar
+ *   primeiro: copiar um código já enviado é recusado.
  * A conta roda no celular do jogador, então ele ainda pode forjar pontos para
  * SI MESMO: não valer gold por esses recordes.
  *
  * @author bot_marc
  */
 import { InvalidParameterError } from "../errors/index.js";
-import { getGamePlayer, readGamePlayers, saveGamePlayer } from "../utils/database.js";
+import {
+  claimGameCode,
+  getGamePlayer,
+  readGamePlayers,
+  saveGamePlayer,
+} from "../utils/database.js";
 import { errorLog } from "../utils/logger.js";
 import { getSenderPlayerId } from "../utils/playerId.js";
 import { readHtmlGame, sendHtmlCard } from "./htmlCard.js";
@@ -85,21 +93,23 @@ export function sign(key, body) {
 
 /** Lê o código enviado por uma pessoa: { save } ou { error: "invalid" | "other" }. */
 function readCode(game, playerId, code) {
-  const [, body, signature] =
-    /^(.+)-([0-9a-z]{5})$/.exec(code.replace(/\s/g, "").toLowerCase()) ?? [];
+  const [, body, fresh, signature] =
+    /^(.+?)(-n[0-9a-z]{3})?-([0-9a-z]{5})$/.exec(code.replace(/\s/g, "").toLowerCase()) ?? [];
   const match = body && GAMES[game].pattern.exec(body);
   if (!match) return { error: "invalid" };
 
-  const players = readGamePlayers(game);
-  if (!players[playerId] || sign(players[playerId].key, body) !== signature) {
-    const isFromOther = Object.values(players).some(
-      ({ key }) => sign(key, body) === signature,
-    );
-    return { error: isFromOther ? "other" : "invalid" };
-  }
+  const signed = body + (fresh ?? "");
+  const [ownerId, owner] =
+    Object.entries(readGamePlayers(game)).find(
+      ([, { key }]) => sign(key, signed) === signature,
+    ) ?? [];
+  const save = owner && GAMES[game].parse(match.slice(1));
+  if (!save) return { error: "invalid" };
 
-  const save = GAMES[game].parse(match.slice(1));
-  return save ? { save } : { error: "invalid" };
+  const allowed = fresh
+    ? claimGameCode(game, ownerId, signature, playerId)
+    : ownerId === playerId;
+  return allowed ? { save } : { error: "other" };
 }
 
 /** Envia o jogo de uma pessoa, já com a partida salva dela (se houver). */
@@ -162,7 +172,7 @@ export async function handleHtmlGame(game, code, props) {
   await props.sendText(
     saved
       ? `${mention}*partida salva!*\n${GAMES[game].summary(saved)}\n\nMande ${command} para continuar de onde parou.`
-      : `${mention}esse código é do jogo de outra pessoa. Mande ${command} para jogar e salvar o seu.`,
+      : `${mention}esse código é da partida de outra pessoa. Mande ${command} para jogar e salvar a sua.`,
     isGroup ? [userLid] : undefined,
   );
 }
