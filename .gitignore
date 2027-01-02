@@ -52,3 +52,6 @@ local/
 database/rpg/
 database/rpg-groups.json
 zap_html/
+
+# Partidas salvas do /2048
+database/2048-saves.json

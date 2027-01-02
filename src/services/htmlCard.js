@@ -64,8 +64,11 @@ export async function sendHtmlCard(socket, remoteJid, html) {
   });
 }
 
-/** Envia um jogo de assets/games (nome do arquivo sem ".html"). */
+/** Lê um jogo de assets/games (nome do arquivo sem ".html"). */
+export function readHtmlGame(game) {
+  return fs.readFile(path.resolve(ASSETS_DIR, "games", `${game}.html`), "utf8");
+}
+
 export async function sendHtmlGame(socket, remoteJid, game) {
-  const file = path.resolve(ASSETS_DIR, "games", `${game}.html`);
-  await sendHtmlCard(socket, remoteJid, await fs.readFile(file, "utf8"));
+  await sendHtmlCard(socket, remoteJid, await readHtmlGame(game));
 }

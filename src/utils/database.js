@@ -4,6 +4,7 @@
  *
  * @author bot_marc
  */
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +37,7 @@ const HANGMAN_FILE = "hangman-ranking";
 const FISHING_FILE = "fishing-ranking";
 const MESSAGE_RANKING_FILE = "message-ranking";
 const DOWNLOAD_QUEUE_FILE = "download-queue";
+const GAME_2048_FILE = "2048-saves";
 
 function createIfNotExists(fullPath, formatIfNotExists = []) {
   if (!fs.existsSync(fullPath)) {
@@ -763,4 +765,36 @@ export function getFishingRanking(groupId) {
         b.catches - a.catches ||
         a.attempts - b.attempts,
     );
+}
+
+/** Partidas do /2048 por pessoa (valem em todos os grupos): { key, save }. */
+export function read2048Players() {
+  return readJSON(GAME_2048_FILE, {});
+}
+
+/** Registro da pessoa; no primeiro pedido cria a chave que assina os códigos dela. */
+export function get2048Player(playerId) {
+  const players = read2048Players();
+
+  if (!players[playerId]) {
+    players[playerId] = { key: randomBytes(8).toString("hex"), save: null };
+    writeJSON(GAME_2048_FILE, players, {});
+  }
+
+  return players[playerId];
+}
+
+/** Troca a partida salva; o recorde nunca diminui. */
+export function save2048(playerId, save) {
+  const player = get2048Player(playerId);
+  const best = Math.max(save.best, player.save?.best ?? 0);
+  const saved = { ...save, best };
+
+  writeJSON(
+    GAME_2048_FILE,
+    { ...read2048Players(), [playerId]: { ...player, save: saved } },
+    {},
+  );
+
+  return saved;
 }

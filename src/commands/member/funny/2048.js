@@ -1,20 +1,54 @@
 /**
  * /2048: jogo 2048 jogável dentro do próprio balão (só no Android).
+ * /2048 <código>: guarda a partida copiada pelo botão "Salvar partida".
  *
  * @author bot_marc
  */
 import { PREFIX } from "../../../config.js";
-import { sendHtmlGame } from "../../../services/htmlCard.js";
+import { InvalidParameterError, WarningError } from "../../../errors/index.js";
+import { read2048Code, send2048 } from "../../../services/game2048.js";
+import { save2048 } from "../../../utils/database.js";
+import { getSenderPlayerId } from "../../../utils/playerId.js";
 
 export default {
   name: "2048",
-  description: "Jogue 2048 dentro da conversa (só no WhatsApp do Android).",
+  description:
+    "Jogue 2048 dentro da conversa (só no WhatsApp do Android). Toque em Salvar partida e cole o código no chat para continuar depois.",
   commands: ["2048"],
-  usage: `${PREFIX}2048`,
+  usage: `${PREFIX}2048 ou ${PREFIX}2048 código`,
   /**
    * @param {CommandHandleProps} props
    */
-  handle: async ({ socket, remoteJid }) => {
-    await sendHtmlGame(socket, remoteJid, "2048");
+  handle: async ({ socket, remoteJid, webMessage, fullArgs, prefix, sendReply }) => {
+    // No privado não há participante: o próprio chat identifica a pessoa.
+    const playerId = (await getSenderPlayerId(socket, webMessage)) ?? remoteJid;
+
+    if (!fullArgs.trim()) {
+      await send2048({
+        socket,
+        remoteJid,
+        playerId,
+        prefix,
+        name: webMessage.pushName,
+      });
+      return;
+    }
+
+    const { save, error } = read2048Code(playerId, fullArgs);
+    if (error === "other") {
+      throw new WarningError(
+        `Esse código é do jogo de outra pessoa. Mande ${prefix}2048 para jogar e salvar o seu.`,
+      );
+    }
+    if (error) {
+      throw new InvalidParameterError(
+        "Esse código não está certo. Toque em *Salvar partida* no jogo e cole o código inteiro.",
+      );
+    }
+
+    const { score, best } = save2048(playerId, save);
+    await sendReply(
+      `*Partida salva!*\nPontos: ${score}\nRecorde: ${best}\n\nMande ${prefix}2048 para continuar de onde parou.`,
+    );
   },
 };

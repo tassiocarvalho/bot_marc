@@ -25,6 +25,9 @@ for (const [game, aliases] of Object.entries(GAMES)) {
         const sent = [];
         await command.handle({
           remoteJid: "1@g.us",
+          prefix: "/",
+          fullArgs: "",
+          webMessage: { key: { participant: "sem-partida@lid" } },
           socket: {
             user: { id: "999:1@s.whatsapp.net" },
             relayMessage: async (...args) => sent.push(args),
@@ -44,7 +47,12 @@ for (const [game, aliases] of Object.entries(GAMES)) {
         const { sections } = JSON.parse(
           Buffer.from(unifiedResponse.data).toString("utf8"),
         );
-        assert.equal(sections[0].view_model.primitive.payload, html);
+        // O 2048 recebe os dados de quem pediu; o resto do jogo não muda.
+        const withoutBot = (page) => page.replace(/const BOT = .*;/, "");
+        assert.equal(
+          withoutBot(sections[0].view_model.primitive.payload),
+          withoutBot(html),
+        );
       });
     }
 
