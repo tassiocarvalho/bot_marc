@@ -4,47 +4,56 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
-body{margin:0;font-family:system-ui,Roboto,sans-serif;color:#fff}
-#card{position:relative;padding:8px 0;overflow:hidden;background:radial-gradient(circle at 50% 0,#2b2f55,#12141f 70%)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+body{margin:0;font-family:system-ui,Roboto,sans-serif}
 .col{width:256px;margin:0 auto}
-header{height:44px;margin-bottom:8px;display:flex;align-items:center;gap:6px}
-h1{margin:0;flex:1;font-size:32px;font-weight:900;letter-spacing:-1px;line-height:1;background:linear-gradient(90deg,#ffd75e,#ff7a59);-webkit-background-clip:text;background-clip:text;color:transparent}
-.box{position:relative;min-width:68px;height:44px;padding:5px 8px;border-radius:10px;background:#ffffff14;text-align:center}
-.box small{display:block;font-size:11px;line-height:14px;color:#c3c7e6}
-.box b{font-size:17px;line-height:20px;font-variant-numeric:tabular-nums}
-#plus{position:absolute;left:0;right:0;top:16px;font-weight:800;color:#7dffb0;opacity:0;pointer-events:none}
+h1,b,strong,button,.tile,.c{font-family:Lilita,system-ui,Roboto,sans-serif;font-weight:400}
+h1{margin:0}
+button{border:0;padding:0;touch-action:manipulation}
+svg{display:block;pointer-events:none}
+.ln{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
+#fx{position:absolute;inset:0;width:100%;height:100%;z-index:6;pointer-events:none}
+#over{position:absolute;left:0;right:0;bottom:0;z-index:5;display:none;padding:12px 12px 15px;background:#fff4dc;color:#33291c}
+#over.on{display:block;animation:sheet .22s cubic-bezier(.2,.9,.3,1)}
+#over strong{display:block;font-size:24px;line-height:26px}
+#over p{margin:2px 0 11px;font-size:14px;line-height:18px;color:#65563f}
+#card{position:relative;padding:10px 0 9px;overflow:hidden;background:#1f6669;color:#fff4dc}
+header{height:42px;margin-bottom:10px;display:flex;align-items:flex-end;gap:12px}
+h1{flex:1;font-size:42px;line-height:40px}
+.n{position:relative;text-align:right}
+.n small{display:block;font-size:12px;line-height:15px;color:#b5d6d2}
+.n b{display:block;font-size:19px;line-height:23px}
+#plus{position:absolute;right:0;top:12px;font:400 17px Lilita,system-ui,sans-serif;color:#fbdd93;opacity:0;pointer-events:none}
 #plus.go{animation:plus .7s ease-out}
-#stage{position:relative;height:256px;margin-bottom:8px}
-#grid{position:absolute;inset:0;border-radius:14px;background:#00000059;touch-action:none}
+#stage{position:relative;height:256px;margin-bottom:10px;border-radius:12px;overflow:hidden}
+#grid{position:absolute;inset:0;background:#164c50;box-shadow:inset 0 4px 0 #103b3f;touch-action:none}
 .cell,.tile{position:absolute;left:0;top:0;width:54px;height:54px}
-.cell{border-radius:10px;background:#ffffff0f}
+.cell{border-radius:8px;background:#1b575b}
 .tile{transition:transform .1s ease-out;will-change:transform}
-.tile i{display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:10px;font-style:normal;font-weight:800;font-size:25px}
+.tile i{display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding-bottom:5px;border-radius:8px;font-style:normal}
 .tile.new i{animation:pop .16s ease-out backwards .06s}
 .tile.merge{z-index:2}
 .tile.merge i{animation:bump .2s ease-out}
 .still .tile,.still .tile i{transition:none;animation:none}
-nav{display:flex;gap:5px;height:44px}
-button{font:700 15px system-ui,Roboto,sans-serif;color:#fff;border:0;border-radius:11px;cursor:pointer;touch-action:manipulation}
-nav button{flex:1;display:grid;place-items:center;padding:0;background:#ffffff1f}
-nav button.alt{background:#ffffff0d;color:#c3c7e6}
-nav button:active{background:#ffffff47}
-nav button:disabled{opacity:.35}
-footer{padding-top:8px;font-size:12px;line-height:16px;text-align:center;color:#c3c7e6}
-svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
-#over{position:absolute;inset:0;z-index:5;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-radius:14px;background:#12141fee;text-align:center}
-#over.on{display:flex;animation:fade .25s}
-#over strong{font-size:28px;font-weight:900}
-#over p{margin:0 0 10px;font-size:15px;color:#d5d8f0}
+nav{display:flex;height:46px}
+nav button{width:40px;height:43px;display:grid;place-items:center}
+nav [data-d]{background:#fff4dc;color:#1f6669;box-shadow:0 3px 0 #c9b88f;flex:1;margin-right:2px}
+nav [data-d]:active{transform:translateY(3px);box-shadow:none}
+nav [data-d="0"]{border-radius:9px 0 0 9px}
+nav [data-d="2"]{border-radius:0 9px 9px 0;margin:0}
+nav .alt{background:none;color:#fff4dc}
+nav .alt:active{color:#fbdd93}
+nav .alt:disabled{color:#4f8a8b}
+#undo{margin-right:8px}#again{margin-left:8px}
+footer{padding-top:8px;font-size:12px;line-height:16px;text-align:center;color:#b5d6d2}
 #over div{display:flex;gap:8px}
-#over button{height:44px;padding:0 16px;background:#ffffff26}
-#over #main{background:linear-gradient(90deg,#ffc94d,#ff7a59);color:#2a1206}
-#fx{position:absolute;inset:0;width:100%;height:100%;z-index:6;pointer-events:none}
+#over button{flex:1;height:42px;border-radius:9px;font-size:17px;background:#ecdcb4;color:#33291c;box-shadow:0 3px 0 #c9b88f}
+#over #main{background:#db4437;color:#fff4dc;box-shadow:0 3px 0 #a92b21}
+#over button:active{transform:translateY(3px);box-shadow:none}
 @keyframes pop{from{transform:scale(0)}}
-@keyframes bump{50%{transform:scale(1.18)}}
-@keyframes fade{from{opacity:0}}
-@keyframes plus{from{opacity:1}to{opacity:0;transform:translateY(-22px)}}
+@keyframes bump{40%{transform:scale(1.14,1.08)}}
+@keyframes sheet{from{transform:translateY(100%)}}
+@keyframes plus{from{opacity:1}to{opacity:0;transform:translateY(-20px)}}
 </style>
 </head>
 <body>
@@ -52,20 +61,20 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke
   <div class="col">
     <header>
       <h1>2048</h1>
-      <div class="box"><small>Pontos</small><b id="score">0</b><span id="plus"></span></div>
-      <div class="box"><small>Recorde</small><b id="best">0</b></div>
+      <div class="n"><small>Pontos</small><b id="score">0</b><span id="plus"></span></div>
+      <div class="n"><small>Recorde</small><b id="best">0</b></div>
     </header>
     <div id="stage">
       <div id="grid"></div>
       <div id="over"><strong id="title"></strong><p id="text"></p><div><button id="side"></button><button id="main"></button></div></div>
     </div>
     <nav>
-      <button class="alt" id="undo" aria-label="Desfazer"><svg viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10H9"/></svg></button>
-      <button data-d="0" aria-label="Esquerda"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
-      <button data-d="1" aria-label="Cima"><svg viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
-      <button data-d="3" aria-label="Baixo"><svg viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
-      <button data-d="2" aria-label="Direita"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
-      <button class="alt" id="again" aria-label="Novo jogo"><svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/></svg></button>
+      <button class="alt" id="undo" aria-label="Desfazer"><svg class="ln" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10H9"/></svg></button>
+      <button data-d="0" aria-label="Esquerda"><svg class="ln" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button data-d="1" aria-label="Cima"><svg class="ln" viewBox="0 0 24 24"><path d="M5 15l7-7 7 7"/></svg></button>
+      <button data-d="3" aria-label="Baixo"><svg class="ln" viewBox="0 0 24 24"><path d="M5 9l7 7 7-7"/></svg></button>
+      <button data-d="2" aria-label="Direita"><svg class="ln" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button class="alt" id="again" aria-label="Novo jogo"><svg class="ln" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5"/></svg></button>
     </nav>
     <footer>Desenvolvido por T.C Rodrigues</footer>
   </div>
@@ -73,13 +82,17 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke
 </div>
 <script>
 "use strict";
+// Fonte Lilita One (Juan Montoreano, licença OFL), embutida: o cartão não tem internet.
+document.fonts.add(new FontFace("Lilita", Uint8Array.from(atob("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"), (c) => c.charCodeAt(0))));
 const GOAL = 2048, MAX_UNDO = 30;
 const $ = (id) => document.getElementById(id);
 const gridEl = $("grid");
+// [face, lateral, número]: do marfim ao esmalte, e preto com ouro no 2048.
 const COLORS = {
-  2:["#e9e4f5","#37304f"], 4:["#cfc4f2","#37304f"], 8:["#8fb8ff","#0e2244"], 16:["#4f8dff","#fff"],
-  32:["#22c3c9","#04292b"], 64:["#1fbf75","#032616"], 128:["#b5d93a","#222b02"], 256:["#ffd23f","#3a2a00"],
-  512:["#ff9f33","#3a1c00"], 1024:["#ff6a4d","#2e0700"], 2048:["linear-gradient(135deg,#ffe98a,#ffb300)","#3d2500"]
+  2:["#fff4dc","#d8c59b","#3b3328"], 4:["#fbdd93","#d3ab55","#3b3328"], 8:["#f6a94a","#c87b22","#40230a"],
+  16:["#ee7a3e","#ba511e","#3a1606"], 32:["#db4437","#a32a20","#fff4dc"], 64:["#9c2c4c","#6e1932","#fff4dc"],
+  128:["#f3a7b8","#c67186","#4a1424"], 256:["#a8ce5b","#789e32","#22330b"], 512:["#3f8f4a","#2a6633","#fff4dc"],
+  1024:["#3e6fc4","#264c92","#fff4dc"], 2048:["#231f1b","#000","#ffc83d"]
 };
 
 let tiles = [];      // {v, i, el}   i = linha*4 + coluna
@@ -111,11 +124,10 @@ function place(t) {
 
 function paint(t, cls) {
   const face = t.el.firstChild;
-  const [bg, fg] = COLORS[t.v] || ["linear-gradient(135deg,#ff5fd2,#7a3cff)", "#fff"];
-  const size = [25, 25, 24, 20, 16, 13, 11][String(t.v).length - 1] || 10;
+  const [bg, lip, ink] = COLORS[t.v] || ["#231f1b", "#000", "#ff9466"];
+  const size = [32, 31, 27, 21, 17, 14, 12][String(t.v).length - 1] || 11;
   face.textContent = t.v;
-  face.style.cssText = `background:${bg};color:${fg};font-size:${size}px` +
-    (t.v >= GOAL ? ";box-shadow:0 0 16px #ffc94d99" : "");
+  face.style.cssText = `background:${bg};color:${ink};font-size:${size}px;box-shadow:inset 0 -5px 0 ${lip}`;
   t.el.className = "tile";
   if (cls) { void t.el.offsetWidth; t.el.classList.add(cls); }
 }
@@ -208,7 +220,7 @@ function move(dir) {
   if (!won && tiles.some((t) => t.v >= GOAL)) {
     won = true;
     confetti();
-    dialog("Você venceu!", "Chegou no 2048. Até onde você vai?", "Novo jogo", newGame, "Continuar", () => { closeDialog(); checkEnd(); });
+    dialog("Você venceu!", "Dá para continuar até o 4096.", "Novo jogo", newGame, "Continuar", () => { closeDialog(); checkEnd(); });
   } else checkEnd();
   return true;
 }
@@ -240,7 +252,7 @@ function confetti() {
   c.width = w * r; c.height = h * r; x.scale(r, r);
   const bits = Array.from({ length: 90 }, () => ({
     x: w / 2, y: h * 0.45, a: Math.random() * 6.28, s: 2 + Math.random() * 7, k: 4 + Math.random() * 5,
-    c: ["#ffd75e", "#ff6a4d", "#4f8dff", "#1fbf75", "#ff5fd2"][Math.floor(Math.random() * 5)]
+    c: ["#fff4dc", "#fbdd93", "#db4437"][Math.floor(Math.random() * 3)]
   }));
   const start = performance.now();
   (function frame(now) {
